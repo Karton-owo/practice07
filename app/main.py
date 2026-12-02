@@ -3,14 +3,14 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from app.database import get_db
 from app import models
-from pydantic import BaseModel
+from pydantic import BaseModel, EmailStr 
 
 app = FastAPI(title="Jira Analytics API")
 
 class EmployeeCreate(BaseModel):
     jira_login: str
     full_name: str
-    email: str
+    email: EmailStr
 
 @app.get("/health")
 def health():
