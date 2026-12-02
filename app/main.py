@@ -31,3 +31,4 @@ def create_employee(payload: EmployeeCreate, db: Session = Depends(get_db)):
         raise HTTPException(400, "Сотрудник с таким логином или email уже существует")
     db.refresh(emp)
     return emp
+

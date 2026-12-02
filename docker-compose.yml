@@ -11,18 +11,26 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./SQL/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d jira_analytics"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   app:
     build: .
     container_name: jira_app
     ports:
       - "8000:8000"
-    depends_on:
-      - db
     environment:
-      DATABASE_URL: postgresql+psycopg2://app:app@db:5432/jira_analytics  # <-- ИМЯ БАЗЫ
+      DATABASE_URL: postgresql+psycopg2://app:app@db:5432/jira_analytics
+      PYTHONPATH: /app/app
     volumes:
       - .:/app
+    depends_on:
+      db:
+        # ждём не запуска контейнера, а реальной готовности Postgres принимать соединения
+        condition: service_healthy
 
 volumes:
   pgdata:
