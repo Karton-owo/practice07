@@ -24,6 +24,7 @@ services:
       - "8000:8000"
     environment:
       DATABASE_URL: postgresql+psycopg2://app:app@db:5432/jira_analytics
+      PYTHONPATH: /app/app
     volumes:
       - .:/app
     depends_on:
