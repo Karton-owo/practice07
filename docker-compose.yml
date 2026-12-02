@@ -20,7 +20,7 @@ services:
     depends_on:
       - db
     environment:
-      DATABASE_URL: postgresql+psycopg2://app:app@db:5432/jira_analytics  # <-- ИМЯ БАЗЫ
+      DATABASE_URL: postgresql+psycopg2://app:app@db:5432/jira_analytics
     volumes:
       - .:/app
 
