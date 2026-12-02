@@ -2,6 +2,8 @@
 -- Author: Student (ПМ.07)
 -- Date: 2026-12-02
 -- Description: Нормализованная схема БД (3НФ) для расчета стоимости проектов и утилизации.
+-- Исправления: добавлен production_calendar, absences приведены к 3НФ (строка=день), 
+-- UNIQUE в fact_hours защищён от NULL через NOT NULL DEFAULT ''.
 
 -- 1. Включаем необходимое расширение для проверки пересечения периодов времени
 CREATE EXTENSION IF NOT EXISTS btree_gist;
@@ -46,18 +48,27 @@ CREATE TABLE allocation_rules (
     CONSTRAINT unique_allocation UNIQUE (general_project_id, target_project_id)
 );
 
--- 6. Учет отсутствий (Отпуска, больничные)
+-- 6. Производственный календарь (ТЗ п.2.3 - обязательная сущность)
+CREATE TABLE production_calendar (
+    calendar_date DATE PRIMARY KEY,
+    is_working_day BOOLEAN NOT NULL DEFAULT TRUE,
+    work_hours NUMERIC(4, 2) NOT NULL DEFAULT 8.00,
+    description TEXT
+);
+
+CREATE INDEX idx_production_calendar_range ON production_calendar(calendar_date);
+
+-- 7. Учет отсутствий (3НФ: одна строка = один день отсутствия)
+-- hours_deducted убраны, так как часы функционально зависят от даты и производственного календаря
 CREATE TABLE absences (
     id SERIAL PRIMARY KEY,
     employee_id INT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
     absence_type VARCHAR(20) NOT NULL CHECK (absence_type IN ('vacation', 'sick', 'time_off')),
-    start_date DATE NOT NULL,
-    end_date DATE NOT NULL,
-    hours_deducted NUMERIC(6, 2) NOT NULL DEFAULT 0,
-    CONSTRAINT valid_dates CHECK (end_date >= start_date)
+    absence_date DATE NOT NULL,
+    CONSTRAINT unique_employee_absence_date UNIQUE (employee_id, absence_date)
 );
 
--- 7. Фактические списания часов (Данные из Jira)
+-- 8. Фактические списания часов (Данные из Jira)
 CREATE TABLE fact_hours (
     id SERIAL PRIMARY KEY,
     employee_id INT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
@@ -65,13 +76,14 @@ CREATE TABLE fact_hours (
     work_date DATE NOT NULL,
     hours_spent NUMERIC(5, 2) NOT NULL CHECK (hours_spent > 0),
     description TEXT,
-    jira_issue_key VARCHAR(50),
+    -- Защита от NULL-дублей: PostgreSQL считает NULL != NULL, поэтому ставим NOT NULL DEFAULT ''
+    jira_issue_key VARCHAR(50) NOT NULL DEFAULT '',
     
-    -- Защита от дублирования записей при повторной загрузке Excel
+    -- Теперь защита от дублирования работает корректно даже при отсутствии ключа задачи
     UNIQUE (employee_id, project_id, work_date, jira_issue_key)
 );
 
--- 8. Индексы для оптимизации будущих отчетов
+-- 9. Индексы для оптимизации будущих отчетов
 CREATE INDEX idx_fact_hours_employee_date ON fact_hours(employee_id, work_date);
 CREATE INDEX idx_fact_hours_project ON fact_hours(project_id);
 CREATE INDEX idx_absences_employee ON absences(employee_id);
