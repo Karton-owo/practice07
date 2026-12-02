@@ -5,11 +5,12 @@ services:
     environment:
       POSTGRES_USER: app
       POSTGRES_PASSWORD: app
-      POSTGRES_DB: DB_neuro
+      POSTGRES_DB: jira_analytics 
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./SQL/init.sql:/docker-entrypoint-initdb.d/init.sql
 
   app:
     build: .
@@ -19,7 +20,7 @@ services:
     depends_on:
       - db
     environment:
-      DATABASE_URL: postgresql+psycopg2://app:app@db:5432/jira_analytics
+      DATABASE_URL: postgresql+psycopg2://app:app@db:5432/jira_analytics  # <-- ИМЯ БАЗЫ
     volumes:
       - .:/app
 
