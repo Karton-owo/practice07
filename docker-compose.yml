@@ -10,7 +10,8 @@ services:
       - "5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./SQL/init.sql:/docker-entrypoint-initdb.d/init.sql
+      # init.sql сюда НЕ монтируем: единственный источник схемы — миграции Alembic
+      # (docker compose exec app alembic upgrade head). init.sql лежит в SQL/ как справочник.
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U app -d jira_analytics"]
       interval: 5s
