@@ -206,7 +206,26 @@ def run_import(file_path: str) -> int:
 
             # 3. Формируем строки для вставки
             rows = _build_rows(df, sheet_name)
+            
+            # --- ДИАГНОСТИКА ДУБЛЕЙ ВНУТРИ ФАЙЛА ---
+            from collections import defaultdict
+            hash_to_rows = defaultdict(list)
+            for r in rows:
+                hash_to_rows[r["unique_stg_row"]].append(r["row_num"])
+            
+            skipped_in_file = []
+            for h, r_nums in hash_to_rows.items():
+                if len(r_nums) > 1:
+                    # Первый экземпляр вставляем, остальные (r_nums[1:]) идут в пропуск
+                    skipped_in_file.extend(r_nums[1:])
+            
+            if skipped_in_file:
+                print(f"  ⚠️ ВНУТРИ ФАЙЛА найдены дубликаты по хешу: {len(skipped_in_file)} строк будут пропущены.")
+                print(f"  📍 Примеры row_num (номера строк в Excel): {skipped_in_file[:15]}... (всего {len(skipped_in_file)})")
+                print(f"  💡 Совет: проверь эти строки в Excel. Если это размазанная задача — всё ок. Если разные задачи — нужен уникальный ключ.")
+            # -----------------------------------------
 
+            inserted, skipped_db = _insert_stg(session, model, batch.id, rows)
             # 4. Вставляем в стедж
             inserted, skipped = _insert_stg(session, model, batch.id, rows)
 
