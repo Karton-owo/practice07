@@ -128,7 +128,7 @@ CREATE TABLE stg_fact_hours (
     raw_project_class TEXT,
     raw_issue_key TEXT,
     raw_hours TEXT,
-    row_hash CHAR(32) NOT NULL,    -- тот самый md5 -> станет jira_worklog_id
+    row_hash VARCHAR(32) NOT NULL,    -- тот самый md5 -> станет jira_worklog_id
     is_valid BOOLEAN NOT NULL DEFAULT FALSE,
     error_msg TEXT,
     -- Внутри одного листа дубли хэшей быть не должно: это первый фильтр
