@@ -31,6 +31,21 @@ if config.config_file_name is not None:
 # for 'autogenerate' support
 target_metadata = Base.metadata
 
+
+def include_object(object, name, type_, reflected, compare_to):
+    """Фильтр autogenerate.
+
+    EXCLUDE USING gist (unique_employee_rate_period) SQLAlchemy отражает как
+    обычный unique-констрейнт, а объявить в моделях не умеет - без фильтра
+    каждая autogenerate-ревизия предлагала бы его удалить.
+    """
+    if name == "unique_employee_rate_period" and type_ in (
+        "unique_constraint",
+        "index",
+    ):
+        return False
+    return True
+
 # other values from the config, defined by the needs of env.py,
 # can be acquired:
 # my_important_option = config.get_main_option("my_important_option")
@@ -55,6 +70,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        include_object=include_object,
     )
 
     with context.begin_transaction():
@@ -76,7 +92,9 @@ def run_migrations_online() -> None:
 
     with connectable.connect() as connection:
         context.configure(
-            connection=connection, target_metadata=target_metadata
+            connection=connection,
+            target_metadata=target_metadata,
+            include_object=include_object,
         )
 
         with context.begin_transaction():
