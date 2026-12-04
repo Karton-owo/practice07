@@ -78,17 +78,24 @@ def upload_file(
 def report_cost(request: Request):
     db = SessionLocal()
     try:
-        sql = text("""
-            SELECT p.name, sum(f.hours_spent) AS hours, count(*) AS entries
-            FROM fact_hours f
-            JOIN projects p ON p.id = f.project_id
-            GROUP BY p.name
-            ORDER BY hours DESC
-        """)
+        sql = text("SELECT * FROM v_project_cost ORDER BY total_cost DESC NULLS LAST")
         result = db.execute(sql).fetchall()
+
         return templates.TemplateResponse(
             "report.html",
             {"request": request, "data": result},
         )
+    finally:
+        db.close()
+
+@router.get("/report/util")
+def report_util(request: Request):
+    db = SessionLocal()
+    try:
+        rows = db.execute(text(
+            "SELECT * FROM v_utilization ORDER BY utilization_pct DESC NULLS LAST"
+        )).fetchall()
+        return templates.TemplateResponse(
+            "report_util.html", {"request": request, "data": rows})
     finally:
         db.close()
