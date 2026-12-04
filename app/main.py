@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from app.database import get_db
@@ -6,6 +6,16 @@ from app import models
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 app = FastAPI(title="Jira Analytics API")
+
+# Страницы для людей (форма загрузки, отчёты) - один процесс, один порт.
+from app.ui import router as ui_router  # noqa: E402  (после app: циклических импортов нет)
+app.include_router(ui_router)
+
+# Ставки: CRUD поверх общего SCD-2 сервиса (app/rates.py - зона Крис).
+from app import rates as rates_service  # noqa: E402
+from app.schemas import RateCreate, RateOut  # noqa: E402
+from datetime import date as date_type
+
 
 # --- 1. СНАЧАЛА ВСЕ МОДЕЛИ (Pydantic) ---
 
@@ -37,7 +47,7 @@ class EmployeeOut(BaseModel):
     full_name: str
     email: str
     # ВАЖНО: role в БД nullable, поэтому здесь тоже должен быть Optional
-    role: str | None = None 
+    role: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -70,3 +80,74 @@ def get_employee(employee_id: int, db: Session = Depends(get_db)):
     if emp is None:
         raise HTTPException(status_code=404, detail="Сотрудник не найден")
     return emp
+
+
+# --- 3. СТАВКИ (SCD-2 логика в app/rates.py, здесь только HTTP-слой) ---
+
+@app.post("/rates", response_model=RateOut, status_code=201)
+def create_rate(payload: RateCreate, db: Session = Depends(get_db)):
+    """
+    Ставит сотруднику ставку с даты valid_from, закрывая предыдущую
+    (valid_to = valid_from - 1). Пересечение истории -> 409.
+    """
+    if db.get(models.Employee, payload.employee_id) is None:
+        raise HTTPException(404, "Сотрудник не найден")
+
+    item = rates_service.RateInput(
+        employee_id=payload.employee_id,
+        monthly_salary=payload.monthly_salary,
+        norm_hours=payload.norm_hours,
+    )
+    try:
+        rates_service.upsert_rate(db, item, valid_from=payload.valid_from)
+        db.commit()  # одна транзакция: закрытие старой + вставка новой
+    except ValueError as e:
+        # сервисный слой отказался из-за пересекающихся периодов истории
+        db.rollback()
+        raise HTTPException(409, str(e))
+    except IntegrityError:
+        # последняя линия обороны: EXCLUDE gist в БД
+        db.rollback()
+        raise HTTPException(409, "Конфликт периодов ставок")
+
+    # upsert_rate объект не возвращает; upsert идемпотентен - ставка на
+    # valid_from ровно одна, достаём её тем же фильтром
+    rate = (
+        db.query(models.Rate)
+        .filter_by(employee_id=payload.employee_id, valid_from=payload.valid_from)
+        .first()
+    )
+    return rate
+
+
+@app.get("/rates/current/{employee_id}", response_model=RateOut)
+def current_rate(
+    employee_id: int,
+    on_date: date_type | None = Query(None, description="Дата среза, по умолчанию сегодня"),
+    db: Session = Depends(get_db),
+):
+    """Ставка, действовавшая на дату: valid_from <= дата <= valid_to (или открытая)."""
+    check = on_date or date_type.today()
+    rate = (
+        db.query(models.Rate)
+        .filter(
+            models.Rate.employee_id == employee_id,
+            models.Rate.valid_from <= check,
+            (models.Rate.valid_to.is_(None)) | (models.Rate.valid_to >= check),
+        )
+        .first()
+    )
+    if rate is None:
+        raise HTTPException(404, "Действующая ставка не найдена")
+    return rate
+
+
+@app.get("/rates/history/{employee_id}", response_model=list[RateOut])
+def rate_history(employee_id: int, db: Session = Depends(get_db)):
+    """Вся история ставок сотрудника по датам."""
+    return (
+        db.query(models.Rate)
+        .filter(models.Rate.employee_id == employee_id)
+        .order_by(models.Rate.valid_from)
+        .all()
+    )
