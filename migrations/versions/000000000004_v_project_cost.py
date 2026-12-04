@@ -68,8 +68,7 @@ def upgrade() -> None:
             count(*)            FILTER (WHERE NOT fc.has_rate)      AS rows_without_rate
         FROM v_fact_cost fc
         JOIN projects p ON p.id = fc.project_id
-        GROUP BY p.id, p.name
-        ORDER BY p.name;
+        GROUP BY p.id, p.name;
     """)
 
 
