@@ -59,14 +59,14 @@ def make_row_hash(payload: dict[str, Any], occurrence: int = 1) -> str:
     return hashlib.md5(str(canonical_items).encode("utf-8")).hexdigest()
 
 
-def parse_report_period(period_str: str | None, file_name: str) -> date | None:
+def parse_report_period(period_str: str | None, file_name: str | None = None) -> date | None:
     if period_str:
         clean = period_str.strip()
         if re.fullmatch(r"\d{4}-\d{2}", clean):
             clean += "-01"
         return date.fromisoformat(clean).replace(day=1)
 
-    match = re.search(r"(?<!\d)(0[1-9]|1[0-2])-(20\d{2})(?!\d)", file_name)
+    match = re.search(r"(?<!\d)(0[1-9]|1[0-2])-(20\d{2})(?!\d)", file_name or "")
     if match:
         return date(int(match.group(2)), int(match.group(1)), 1)
     return None
@@ -279,33 +279,36 @@ def promote_to_fact(session, batch_id: int, period_str: str | None = None) -> tu
     return loaded, skipped
 
 
-def run_import(file_path: str) -> int:
+def run_import(file_path: str, period_str: str | None = None) -> list:
+    """Импорт файла в staging + валидация.
+
+    Возвращает список (batch_id, лист, сколько строк вставилось в staging);
+    при фатальной ошибке файла - []. promote_to_fact НЕ вызывает: это шаг
+    пользователя (`python -m app.importer promote --batch N --period ...`),
+    период часто известен только человеку.
+    """
     print(f"Начинаю импорт файла: {file_path}")
     try:
         frames = load_excel(file_path)
     except (FileNotFoundError, ValueError) as exc:
         print(f"ошибка: {exc}")
-        return 1
+        return []
 
     file_name = Path(file_path).name
-    has_errors, processed_sheets, skipped_sheets = False, 0, 0
+    has_errors = False
+    # (batch_id, лист, сколько строк в staging реально вставилось) — для UI и promote
+    processed: list[tuple[int, str, int]] = []
+
+    # Файл загружают во временный путь с уникальным именем, поэтому имя файла
+    # для журнала берём из формы: import_batch.file_name = подсказка периода
+    # ("2026-11"), а promote_to_fact разбирает период из batch.file_name сам.
+    period_hint = period_str or file_name
 
     for sheet_name, df in frames.items():
         print(f"\nОбработка листа: {sheet_name}\n  Строк в файле: {len(df)}")
         session = SessionLocal()
         try:
-            existing = (
-                session.query(ImportBatch)
-                .filter_by(file_name=file_name, sheet_name=sheet_name)
-                .filter(ImportBatch.rows_loaded.isnot(None))
-                .first()
-            )
-            if existing:
-                print(f"  [ПРОПУСК] Лист '{sheet_name}' уже импортирован (batch_id={existing.id}).")
-                skipped_sheets += 1
-                continue
-
-            batch = ImportBatch(file_name=file_name, sheet_name=sheet_name, rows_total=len(df))
+            batch = ImportBatch(file_name=period_hint, sheet_name=sheet_name, rows_total=len(df))
             session.add(batch)
             session.flush()
             print(f"  Создан batch_id: {batch.id}")
@@ -324,7 +327,7 @@ def run_import(file_path: str) -> int:
                 f"  Staging: {inserted} (пропущено: {skipped}) | "
                 f"Валидация: valid={v_ok}, invalid={v_bad} {counters if counters else ''}"
             )
-            processed_sheets += 1
+            processed.append((batch.id, val_sheet, inserted))
         except Exception as exc:
             has_errors = True
             session.rollback()
@@ -332,12 +335,12 @@ def run_import(file_path: str) -> int:
         finally:
             session.close()
 
-    print(f"\n{'='*50}\nИтог: обработано листов: {processed_sheets}, пропущено: {skipped_sheets}")
+    print(f"\n{'='*50}\nИтог: обработано листов: {len(processed)}")
     if has_errors:
         print("Статус: ЗАВЕРШЕНО С ОШИБКАМИ")
-        return 1
-    print("Статус: УСПЕШНО")
-    return 0
+    else:
+        print("Статус: УСПЕШНО")
+    return processed
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -353,7 +356,10 @@ def main(argv: list[str] | None = None) -> int:
 
     args = prog.parse_args(argv)
     if args.cmd == "import":
-        return run_import(args.path)
+        # run_import возвращает список обработанных листов; код возврата CLI -
+        # 0, если хоть один лист прошёл (детали видит оператор по логам)
+        processed = run_import(args.path)
+        return 0 if processed else 1
     if args.cmd == "promote":
         session = SessionLocal()
         try:

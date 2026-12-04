@@ -21,7 +21,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import text
 
 from app.database import SessionLocal
-from app.importer import run_import
+from app.importer import parse_report_period, promote_to_fact, run_import
 
 router = APIRouter()
 templates = Jinja2Templates(directory="app/templates")
@@ -56,9 +56,36 @@ def upload_file(
             shutil.copyfileobj(file.file, tmp)
             tmp_path = tmp.name
 
-        import_result = run_import(tmp_path)
+        # Период: из поля формы, иначе — подсказка из имени исходного файла
+        # ("Production_11-2026..." → 2026-11); parse_report_period - общий парсер,
+        # не дублируем свою логику разбора.
+        period_value = (period or "").strip() or parse_report_period(None, file.filename)
 
-        success_msg = f"Файл загружен! Результат импорта: {import_result}"
+        import_result = run_import(tmp_path, period_str=period_value)
+
+        # Импорт из UI обязан доходить до фактов: staging сам по себе отчётам
+        # не нужен, а promote_to_fact в CLI никто из пользователей не вызовет.
+        # promote идемпотентен: повторный файл даст +0 (UNIQUE jira_worklog_id).
+        # Каждый лист — своим session: promote коммитит, а сбойный лист не должен
+        # отменять уже закоммиченные (частичный импорт виден и честен).
+        parts = []
+        errors = []
+        for batch_id, sheet, _stg_inserted in import_result:
+            session = SessionLocal()
+            try:
+                loaded, skipped = promote_to_fact(session, batch_id, period_str=period_value)
+                parts.append(f"{sheet}: +{loaded}")
+            except Exception as exc:
+                session.rollback()
+                errors.append(f"{sheet}: {exc}")
+            finally:
+                session.close()
+
+        success_msg = "Файл импортирован: " + ", ".join(parts)
+        if errors:
+            # staging с валидацией уже в БД (главная работа сделана) -
+            # показываем успех и предупреждаем, что недозагрузилось
+            success_msg += " | НЕ перенесено в факты: " + "; ".join(errors)
         return templates.TemplateResponse(
             "index.html",
             {"request": request, "success": success_msg},

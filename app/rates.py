@@ -61,7 +61,11 @@ def open_prev_and_insert(
 
     emp_ids = list({item.employee_id for item in items})
 
-    # 1. Детект конфликтов: открытая ставка позже X ИЛИ закрытая ставка, накрывающая X (valid_to >= X)
+    # 1. Детект конфликтов. Точное совпадение valid_from - НЕ конфликт: это
+    #    перезагрузка того же отчётного месяца, шаг 3 пропустит такие ставки
+    #    как дубли (idempotent re-import). Конфликт - только если история
+    #    накрывает X неравно: открытая ставка позже X или закрытый период,
+    #    который простирается за X.
     conflicts = (
         session.query(Rate.id, Rate.valid_from, Rate.valid_to, Employee.full_name, Employee.jira_login)
         .join(Employee, Employee.id == Rate.employee_id)
@@ -69,7 +73,8 @@ def open_prev_and_insert(
             Rate.employee_id.in_(emp_ids),
             or_(
                 and_(Rate.valid_to.is_(None), Rate.valid_from > valid_from),
-                and_(Rate.valid_to.isnot(None), Rate.valid_to >= valid_from),
+                and_(Rate.valid_to.isnot(None), Rate.valid_to >= valid_from,
+                     Rate.valid_from != valid_from),
             ),
         )
         .distinct()
