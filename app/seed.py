@@ -18,6 +18,12 @@ from app import models
 SOURCE_SHEETS = ["Исполнители", "ПМ"]
 
 
+# .local - зарезервированный TLD: его отклоняет email-validator на POST /employees
+# (seed пишет напрямую в БД и прошёл бы, но тогда такой сотрудник не обновляется
+#  через API, и тесты с ним падают). Плейсхолдеры - в валидной зоне .com.
+EMAIL_DOMAIN = "example.com"
+
+
 def normalize(name: str) -> str:
     """Единое правило приведения имени к логину (то же, что в API-валидаторе)."""
     return name.strip().lower()
@@ -58,7 +64,7 @@ def seed(db, people: list[tuple[str, str | None]]) -> int:
             db.add(models.Employee(
                 jira_login=login, 
                 full_name=name.strip(),
-                email=f"{login}@example.local", 
+                email=f"{login}@{EMAIL_DOMAIN}", 
                 role=role
             ))
             existing.add(login)
