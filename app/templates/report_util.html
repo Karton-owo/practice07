@@ -3,14 +3,20 @@
 {% block content %}
 <div class="container mt-5">
     <h2>Утилизация сотрудников</h2>
-    <p class="text-muted">Часы по отчётному периоду к норме 168 ч.</p>
+    <p class="text-muted">Часы к календарной норме за вычетом отсутствий (ноябрь: 160 ч). Строки со статусом «сводка ПМ» —
+        оценка менеджера «отработал норму», а не детальные часы: у людей с worklog'ами сводки в расчёт не берутся
+        (иначе двойной счёт).</p>
 <table class="table table-striped mt-4">
         <thead>
             <tr>
                 <th>Сотрудник</th>
                 <th>Месяц</th>
                 <th>Часы</th>
+                <th>Норма</th>
+                <th>Отсутствия, ч</th>
+                <th>Расчётные, ч</th>
                 <th>Утилизация (%)</th>
+                <th>Источник</th>
             </tr>
         </thead>
         <tbody>
@@ -19,15 +25,20 @@
                 <td>{{ row.full_name }}</td>
                 <td>{{ row.period }}</td>
                 <td>{{ row.hours }}</td>
+                <td>{{ row.norm_hours }}</td>
+                <td>{{ row.absent_hours }}</td>
+                <td>{{ row.available_hours }}</td>
                 <td>{{ row.utilization_pct }}</td>
                 <td>
-                    {% if row.from_pm_summary %}
+                    {% if row.source == 'pm_summary' %}
                     <span class="badge bg-info">сводка ПМ</span>
+                    {% else %}
+                    <span class="text-muted">worklog</span>
                     {% endif %}
                 </td>
             </tr>
             {% else %}
-            <tr><td colspan="4" class="text-center">Нет данных</td></tr>
+            <tr><td colspan="8" class="text-center">Нет данных</td></tr>
             {% endfor %}
         </tbody>
     </table>
