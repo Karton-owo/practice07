@@ -74,13 +74,19 @@ def validate_batch(db, batch_id: int, sheet: str) -> tuple[int, int, dict]:
         errors: list[str] = []
 
         if sheet == "rates":
-            raw_sal = getattr(r, "raw_salary", None)
-            if raw_sal is None or not str(raw_sal).strip():
+            raw_salary = getattr(r, "raw_salary", None)
+            # ВАЖНО: ошибки складываем в список errors - также, как в ветке фактов.
+            # Пустой оклад - НЕ битая строка, а "заполни в справочнике": отдельный
+            # статус (см. docs/rate_validation_todo.md), и он тоже идёт в errors.
+            if not raw_salary or str(raw_salary).strip() == "":
                 errors.append("salary: пусто (заполнить в справочнике)")
-            elif parse_hours(raw_sal) is None:
-                err = _check_numeric_field(raw_sal, "salary")
-                if err:
-                    errors.append(err)
+            else:
+                try:
+                    salary_val = float(str(raw_salary).replace(",", "."))
+                    if salary_val <= 0:
+                        errors.append("salary: <= 0")
+                except ValueError:
+                    errors.append("salary: не число")
         else:
             # 1. Проверка часов
             hours_err = _check_numeric_field(getattr(r, "raw_hours", None), "часы")
