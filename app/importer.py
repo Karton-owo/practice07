@@ -1,15 +1,9 @@
-
 """
-Импорт Excel-файлов с трудозатратами и ставками в БД, перенос в витрину фактов (fact_hours, rates).
+Импорт Excel-файлов с трудозатратами и ставками в БД, валидация и перенос в витрину фактов.
 
 Точки входа:
     python -m app.importer import <путь_к_xlsx>
     python -m app.importer promote --batch <batch_id> [--period YYYY-MM-DD]
-
-Правило определения отчётного периода:
-    1. Если передан флаг --period YYYY-MM-DD (или YYYY-MM), используется первое число месяца.
-    2. Иначе скрипт ищет шаблон ММ-ГГГГ (например, '11-2026') в имени файла батча (import_batch.file_name).
-    * Период обязателен для листа «ПМ» (строки без даты) и листа «зп в час» (valid_from для SCD-2).
 """
 from __future__ import annotations
 
@@ -19,6 +13,7 @@ import re
 import sys
 from collections import defaultdict
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +22,8 @@ from sqlalchemy import text
 
 from app.database import SessionLocal
 from app.models import ImportBatch, StgFactHours, StgRates
+from app.rates import RateInput, open_prev_and_insert
+from app.validate import validate_batch
 
 
 SHEETS = {
@@ -58,20 +55,11 @@ COLUMN_MAP = {
 
 
 def make_row_hash(payload: dict[str, Any], occurrence: int = 1) -> str:
-    """
-    Детерминированный хеш содержимого строки с учётом порядкового номера
-    вхождения одинаковых строк в файле (occurrence: 1, 2, 3...).
-    """
     canonical_items = sorted(payload.items()) + [("__occurrence__", occurrence)]
     return hashlib.md5(str(canonical_items).encode("utf-8")).hexdigest()
 
 
 def parse_report_period(period_str: str | None, file_name: str) -> date | None:
-    """
-    Определяет дату начала отчётного месяца (1-е число):
-    1) из явного аргумента --period (YYYY-MM-DD или YYYY-MM),
-    2) из имени файла по шаблону ММ-ГГГГ (например, '11-2026' -> 2026-11-01).
-    """
     if period_str:
         clean = period_str.strip()
         if re.fullmatch(r"\d{4}-\d{2}", clean):
@@ -81,7 +69,6 @@ def parse_report_period(period_str: str | None, file_name: str) -> date | None:
     match = re.search(r"(?<!\d)(0[1-9]|1[0-2])-(20\d{2})(?!\d)", file_name)
     if match:
         return date(int(match.group(2)), int(match.group(1)), 1)
-
     return None
 
 
@@ -154,9 +141,13 @@ def _insert_stg(session, model: Any, batch_id: int, rows: list[dict]) -> tuple[i
     session.flush()
     inserted_count = sum(1 for obj in objects if obj.id is not None)
     return inserted_count, len(rows) - inserted_count
-
 def _promote_rates(session, batch_id: int, report_period: date | None) -> tuple[int, int]:
-    """Переносит валидные ставки из stg_rates в rates по схеме SCD-2."""
+    """
+    Переносит валидные ставки из stg_rates в rates по схеме SCD-2 через общий модуль app.rates.
+
+    Ставки за период X импортируются, если ни у одного человека нет открытой ставки,
+    начинающейся позже X; иначе — отказ со списком.
+    """
     if report_period is None:
         raise ValueError(
             f"Для переноса ставок (batch_id={batch_id}) требуется отчётный период (valid_from). "
@@ -170,67 +161,33 @@ def _promote_rates(session, batch_id: int, report_period: date | None) -> tuple[
     if unvalidated > 0:
         raise ValueError(f"Батч ставок id={batch_id} не валидирован (непроверенных строк: {unvalidated}).")
 
-    sql = text("""
-        WITH src AS (
+    rows = session.execute(
+        text("""
             SELECT
-                s.*,
                 e.id AS emp_id,
                 replace(s.raw_salary, ',', '.')::numeric AS salary_num,
-                replace(s.raw_hourly_cost, ',', '.')::numeric AS cost_num,
-                CASE
-                    WHEN replace(s.raw_hourly_cost, ',', '.')::numeric > 0
-                    THEN round(
-                        replace(s.raw_salary, ',', '.')::numeric /
-                        replace(s.raw_hourly_cost, ',', '.')::numeric,
-                        2
-                    )
-                    ELSE 168.00
-                END AS calc_norm_hours
+                replace(s.raw_hourly_cost, ',', '.')::numeric AS cost_num
             FROM stg_rates s
             JOIN employees e ON e.jira_login = lower(trim(s.raw_assignee))
             WHERE s.batch_id = :batch_id AND s.is_valid = true
-        ),
-        closed AS (
-            UPDATE rates r
-            SET valid_to = (CAST(:report_period AS date) - INTERVAL '1 day')::date
-            FROM src
-            WHERE r.employee_id = src.emp_id
-              AND r.valid_to IS NULL
-              AND r.valid_from < CAST(:report_period AS date)
-            RETURNING r.id
-        ),
-        ins AS (
-            INSERT INTO rates (employee_id, monthly_salary, norm_hours, valid_from, valid_to)
-            SELECT
-                src.emp_id,
-                src.salary_num,
-                src.calc_norm_hours,
-                CAST(:report_period AS date),
-                NULL
-            FROM src
-            WHERE NOT EXISTS (
-                SELECT 1 FROM rates r
-                WHERE r.employee_id = src.emp_id
-                  AND r.valid_from = CAST(:report_period AS date)
-            )
-            RETURNING id
+        """),
+        {"batch_id": batch_id},
+    ).all()
+
+    items = [
+        RateInput(
+            employee_id=r.emp_id,
+            monthly_salary=Decimal(str(r.salary_num)),
+            hourly_cost=Decimal(str(r.cost_num)) if r.cost_num is not None else None,
         )
-        SELECT
-            (SELECT count(*) FROM src) AS total_valid,
-            (SELECT count(*) FROM ins) AS loaded_count,
-            (SELECT count(*) FROM closed) AS closed_count;
-    """)
+        for r in rows
+    ]
 
-    res = session.execute(sql, {"batch_id": batch_id, "report_period": report_period}).one()
-    total_valid = res.total_valid or 0
-    loaded = res.loaded_count or 0
-    closed = res.closed_count or 0
-    skipped = total_valid - loaded
-
+    loaded, closed, skipped = open_prev_and_insert(session, items, valid_from=report_period)
     session.commit()
     print(
         f"[PROMOTE RATES batch_id={batch_id} | valid_from={report_period}] "
-        f"loaded={loaded}, closed_prev={closed}, skipped={skipped} (valid={total_valid})"
+        f"loaded={loaded}, closed_prev={closed}, skipped={skipped} (valid={len(items)})"
     )
     return loaded, skipped
 
@@ -258,6 +215,7 @@ def promote_to_fact(session, batch_id: int, period_str: str | None = None) -> tu
             f"Батч id={batch_id} ('{batch.sheet_name}') не валидирован (непроверенных строк: {unvalidated}). "
             f"Сначала запустите валидацию."
         )
+
     has_missing_dates = session.execute(
         text("""
             SELECT EXISTS (
@@ -357,11 +315,15 @@ def run_import(file_path: str) -> int:
             inserted, skipped = _insert_stg(session, model, batch.id, rows)
             batch.rows_loaded = inserted
             batch.rows_rejected = skipped
+            session.flush()
 
-            # TODO: после мержа валидатора напарницы вызвать здесь validate_batch(session, batch.id)
-
-            session.commit()
-            print(f"  Успешно вставлено в staging: {inserted}, пропущено: {skipped}")
+            # Сразу запускаем валидацию напарницы (validate_batch делает commit)
+            val_sheet = "rates" if sheet_name == "зп в час" else sheet_name
+            v_ok, v_bad, counters = validate_batch(session, batch.id, val_sheet)
+            print(
+                f"  Staging: {inserted} (пропущено: {skipped}) | "
+                f"Валидация: valid={v_ok}, invalid={v_bad} {counters if counters else ''}"
+            )
             processed_sheets += 1
         except Exception as exc:
             has_errors = True
@@ -382,7 +344,7 @@ def main(argv: list[str] | None = None) -> int:
     prog = argparse.ArgumentParser(prog="python -m app.importer")
     sub = prog.add_subparsers(dest="cmd", required=True)
 
-    p_import = sub.add_parser("import", help="Импорт Excel-файла в staging")
+    p_import = sub.add_parser("import", help="Импорт Excel-файла в staging с валидацией")
     p_import.add_argument("path", help="Путь к .xlsx файлу")
 
     p_promote = sub.add_parser("promote", help="Перенос валидных строк батча в fact_hours или rates")
@@ -408,3 +370,5 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
