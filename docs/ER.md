@@ -1,43 +1,44 @@
 # ER-диаграмма сервиса расчёта стоимости проектов и утилизации
 
-Исходник для draw.io: draw.io -> Arrange (Структура) -> Insert -> Advanced -> Mermaid,
-вставить код ниже. Либо отрисовать вручную по этой схеме для отчёта по практике.
+Актуальная схема (соответствует миграции 0002, проверено `alembic check`).
+PNG: `docs/ER.png`. Исходник mermaid ниже — можно править и перегенерировать.
 
 ```mermaid
 erDiagram
-    employees ||--o{ rates : "имеет историю ставок"
+    employees ||--o{ rates : "история ставок"
     employees ||--o{ fact_hours : "списывает часы"
     employees ||--o{ absences : "отсутствует"
     project_class ||--o{ projects : "классифицирует"
-    projects ||--o{ fact_hours : "накопляет часы"
+    projects ||--o{ fact_hours : "накапливает часы"
     projects ||--o{ allocation_rules : "получает веса"
-    projects ||--o{ allocation_rules : "размазывается как общий"
-    import_batch ||--o{ stg_fact_hours : "партия сырых строк"
+    import_batch ||--o{ stg_fact_hours : "партия строк"
+    import_batch ||--o{ stg_rates : "партия ставок"
 
     employees {
         int id PK
         varchar jira_login UK "логин из Jira"
         varchar full_name
         varchar email UK
+        varchar role "роль из выгрузки"
     }
     rates {
         int id PK
         int employee_id FK
-        numeric monthly_salary "оклад, как в листе зп в час"
-        numeric norm_hours "норма часов в месяце (168)"
-        numeric hourly_rate "GENERATED = salary/norm, не для рук"
+        numeric monthly_salary "оклад (лист зп в час)"
+        numeric norm_hours "норма часов (168)"
+        numeric hourly_rate "GENERATED salary/norm"
         date valid_from
-        date valid_to "NULL = действует сейчас"
+        date valid_to "NULL = действует"
     }
     project_class {
         int id PK
-        varchar name UK "финансы, Сервисы, Прочее..."
+        varchar name UK "финансы, Сервисы..."
     }
     projects {
         int id PK
         varchar name UK
         int class_id FK
-        bool is_general "общий проект для аллокации"
+        bool is_general "общий проект"
     }
     allocation_rules {
         int id PK
@@ -54,17 +55,17 @@ erDiagram
         int id PK
         int employee_id FK
         varchar absence_type "vacation/sick/time_off"
-        date absence_date "одна строка = один день (3НФ)"
+        date absence_date "строка = один день (3NF)"
     }
     fact_hours {
         int id PK
         int employee_id FK
         int project_id FK
-        date work_date "NULL у месячных сводок (лист ПМ)"
+        date work_date "NULL у сводок ПМ"
         date period "месяц сводки"
         numeric hours_spent
         varchar jira_issue_key
-        varchar jira_worklog_id UK "md5 строки = идемпотентный импорт"
+        varchar jira_worklog_id UK "md5 = идемпотентный импорт"
     }
     import_batch {
         int id PK
@@ -78,10 +79,23 @@ erDiagram
         int id PK
         int batch_id FK
         int row_num
-        text raw_* "всё как TEXT, без догадок pandas"
-        char row_hash UK "-> jira_worklog_id"
+        text raw_work_date "всё TEXT"
+        text raw_assignee
+        text raw_project
+        text raw_hours
+        varchar row_hash UK "md5 строки"
         bool is_valid
-        text error_msg "почему строка отвергнута"
+        text error_msg "почему отвергнута"
+    }
+    stg_rates {
+        int id PK
+        int batch_id FK
+        text raw_assignee
+        text raw_salary
+        text raw_hourly_cost
+        varchar row_hash UK
+        bool is_valid
+        text error_msg
     }
 ```
 
@@ -94,3 +108,4 @@ erDiagram
 | `UNIQUE (employee_id, absence_date)` | absences | один день отсутствия один раз |
 | `UNIQUE jira_worklog_id` | fact_hours | повторный импорт файла не создаёт дублей |
 | `GENERATED hourly_rate` | rates | ставку-в-час нельзя вписать/исказить вручную |
+| `UNIQUE (batch_id, row_hash)` | stg_* | дубли отсекаются уже на staging |
