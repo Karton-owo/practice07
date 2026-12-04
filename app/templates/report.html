@@ -1,0 +1,33 @@
+{% extends "layout.html" %}
+
+{% block content %}
+<div class="container mt-5">
+    <h2>Траты по проектам</h2>
+    <p class="text-muted">Пока отображаются только часы (деньги появятся после проставления окладов).</p>
+    
+    <table class="table table-striped mt-4">
+        <thead>
+            <tr>
+                <th>Проект</th>
+                <th>Часы</th>
+                <th>Записей</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in data %}
+            <tr>
+                <td>{{ row.name }}</td>
+                <td>{{ row.hours }}</td>
+                <td>{{ row.entries }}</td>
+            </tr>
+            {% else %}
+            <tr>
+                <td colspan="3" class="text-center">Данных пока нет. Загрузите Excel-файл.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    
+    <a href="/" class="btn btn-secondary mt-3">Назад к загрузке</a>
+</div>
+{% endblock %}

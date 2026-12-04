@@ -7,6 +7,10 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 app = FastAPI(title="Jira Analytics API")
 
+# Страницы для людей (форма загрузки, отчёты) - один процесс, один порт.
+from app.ui import router as ui_router  # noqa: E402  (после app: циклических импортов нет)
+app.include_router(ui_router)
+
 # --- 1. СНАЧАЛА ВСЕ МОДЕЛИ (Pydantic) ---
 
 class EmployeeCreate(BaseModel):

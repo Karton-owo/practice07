@@ -1,0 +1,28 @@
+{% extends "layout.html" %}
+
+{% block content %}
+<div class="container mt-5">
+    <h2>Загрузка Excel-файла</h2>
+    
+        {% if error %}
+        <div class="alert alert-danger">{{ error }}</div>
+    {% endif %}
+    {% if success %}
+        <div class="alert alert-success">{{ success }}</div>
+    {% endif %}
+    
+    <form action="/import" method="post" enctype="multipart/form-data" class="mt-3">
+        <div class="mb-3">
+            <label for="file" class="form-label">Выберите файл (.xlsx):</label>
+            <input type="file" name="file" id="file" accept=".xlsx" class="form-control" required>
+        </div>
+        
+        <div class="mb-3">
+            <label for="period" class="form-label">Период (например, 2026-11):</label>
+            <input type="text" name="period" id="period" class="form-control" placeholder="2026-11">
+        </div>
+        
+        <button type="submit" class="btn btn-primary">Загрузить</button>
+    </form>
+</div>
+{% endblock %}
