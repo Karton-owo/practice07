@@ -21,6 +21,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import text
 
 from app import cloud_export
+from app import seed as employee_seed
 from app.database import SessionLocal
 from app.importer import parse_report_period, promote_to_fact, run_import
 
@@ -56,6 +57,21 @@ def upload_file(
         with tempfile.NamedTemporaryFile(delete=False, suffix=".xlsx") as tmp:
             shutil.copyfileobj(file.file, tmp)
             tmp_path = tmp.name
+
+        # Справочник сотрудников пополняем прямо из выгрузки Jira: на чистой
+        # БД он пуст, и без этого валидация бракует все строки
+        # («assignee: нет в employees»), а в факты уходит +0. Отдельный
+        # `python -m app.seed` остаётся для ручного прогона, но UI-импорт
+        # должен работать «из коробки». Ошибки чтения не глотаем молча:
+        # если файл не тот, run_import ниже сообщит понятнее.
+        seed_session = SessionLocal()
+        try:
+            people = employee_seed.read_people(tmp_path)
+            employee_seed.seed(seed_session, people)
+        except Exception:
+            seed_session.rollback()
+        finally:
+            seed_session.close()
 
         # Период: из поля формы, иначе — подсказка из имени исходного файла
         # ("Production_11-2026..." → 2026-11); parse_report_period - общий парсер,

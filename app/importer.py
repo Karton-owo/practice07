@@ -12,7 +12,7 @@ import hashlib
 import re
 import sys
 from collections import defaultdict
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -59,7 +59,17 @@ def make_row_hash(payload: dict[str, Any], occurrence: int = 1) -> str:
     return hashlib.md5(str(canonical_items).encode("utf-8")).hexdigest()
 
 
-def parse_report_period(period_str: str | None, file_name: str | None = None) -> date | None:
+def parse_report_period(
+    period_str: str | date | datetime | None,
+    file_name: str | None = None,
+) -> date | None:
+    # UI мог передать уже разобранный date (например, подсказку из имени
+    # файла) — это не ошибка, просто нормализуем к первому числу месяца.
+    if isinstance(period_str, datetime):
+        return period_str.date().replace(day=1)
+    if isinstance(period_str, date):
+        return period_str.replace(day=1)
+
     if period_str:
         clean = period_str.strip()
         if re.fullmatch(r"\d{4}-\d{2}", clean):
@@ -302,7 +312,13 @@ def run_import(file_path: str, period_str: str | None = None) -> list:
     # Файл загружают во временный путь с уникальным именем, поэтому имя файла
     # для журнала берём из формы: import_batch.file_name = подсказка периода
     # ("2026-11"), а promote_to_fact разбирает период из batch.file_name сам.
-    period_hint = period_str or file_name
+    # date/datetime приводим к строке: file_name — VARCHAR, а не дата.
+    if isinstance(period_str, datetime):
+        period_hint = period_str.date().isoformat()
+    elif isinstance(period_str, date):
+        period_hint = period_str.isoformat()
+    else:
+        period_hint = period_str or file_name
 
     for sheet_name, df in frames.items():
         print(f"\nОбработка листа: {sheet_name}\n  Строк в файле: {len(df)}")
