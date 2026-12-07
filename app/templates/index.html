@@ -21,7 +21,20 @@
             <label for="period" class="form-label">Период (например, 2026-11):</label>
             <input type="text" name="period" id="period" class="form-control" placeholder="2026-11">
         </div>
-        
+
+        <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" name="replace" id="replace" checked>
+            <label class="form-check-label" for="replace">
+                Заменить данные прошлого импорта
+            </label>
+            <div class="form-text text-danger">
+                Будут удалены факты часов, ставки, сотрудники, отсутствия,
+                правила аллокации и проекты прошлой загрузки. Отчёты
+                «Траты по проектам» и «Утилизация» пересчитаются только
+                по новому файлу. Календарь и классы проектов сохраняются.
+            </div>
+        </div>
+
         <button type="submit" class="btn btn-primary">Загрузить</button>
     </form>
 

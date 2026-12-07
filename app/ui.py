@@ -23,7 +23,14 @@ from sqlalchemy import text
 from app import cloud_export
 from app import seed as employee_seed
 from app.database import SessionLocal
-from app.importer import parse_report_period, promote_to_fact, run_import
+from app.importer import (
+    COLUMN_MAP,
+    load_excel,
+    parse_report_period,
+    promote_to_fact,
+    run_import,
+)
+from app.reset_data import reset_business_data
 
 router = APIRouter()
 templates = Jinja2Templates(directory="app/templates")
@@ -31,6 +38,23 @@ templates = Jinja2Templates(directory="app/templates")
 # TODO(долг, писать в отчёт): UI вызывает run_import напрямую. Правильно -
 # тонкий сервисный слой (app/services/import_service.py), чтобы веб не знал
 # про детали импорта. Осознанный долг, не случайность.
+
+
+def _validate_import_file(path: str) -> None:
+    """Проверяет листы и колонки до очистки БД.
+
+    load_excel кидает ValueError, если нет одного из трёх листов; здесь
+    дополнительно проверяем обязательные колонки. Только после этой проверки
+    можно удалять старые данные: иначе битый файл оставит пустую БД.
+    """
+    frames = load_excel(path)
+    for sheet, df in frames.items():
+        missing = [src for src in COLUMN_MAP[sheet] if src not in df.columns]
+        if missing:
+            raise ValueError(
+                f"в листе «{sheet}» нет колонок: {missing}; "
+                f"фактические заголовки: {list(df.columns)}"
+            )
 
 
 @router.get("/")
@@ -43,6 +67,7 @@ def upload_file(
     request: Request,
     file: UploadFile = File(...),
     period: str = Form(None),
+    replace: str = Form(None),
 ):
     if not file or not file.filename:
         return templates.TemplateResponse(
@@ -57,6 +82,24 @@ def upload_file(
         with tempfile.NamedTemporaryFile(delete=False, suffix=".xlsx") as tmp:
             shutil.copyfileobj(file.file, tmp)
             tmp_path = tmp.name
+
+        # Полная замена: старые факты/справочники удаляются ДО импорта, иначе
+        # витрины смешают два файла. Сначала проверяем сам файл — битый файл
+        # не должен стирать рабочие данные.
+        replace_data = (replace or "").strip().lower() in {"on", "1", "true", "yes"}
+        if replace_data:
+            try:
+                _validate_import_file(tmp_path)
+            except Exception as exc:
+                return templates.TemplateResponse(
+                    "index.html",
+                    {
+                        "request": request,
+                        "error": "Старые данные не удалены: файл не подходит "
+                        f"для импорта — {exc}",
+                    },
+                )
+            reset_business_data()
 
         # Справочник сотрудников пополняем прямо из выгрузки Jira: на чистой
         # БД он пуст, и без этого валидация бракует все строки
@@ -84,13 +127,15 @@ def upload_file(
         # ожидаемых листов. Раньше UI показывал "Файл импортирован: " и
         # человек думал, что данные загрузились. Честнее сказать об ошибке.
         if not import_result:
+            message = (
+                "Файл не импортирован: нужен .xlsx-файл выгрузки Jira "
+                "с листами «Исполнители», «ПМ» и «зп в час»."
+            )
+            if replace_data:
+                message += " Старые данные уже очищены."
             return templates.TemplateResponse(
                 "index.html",
-                {
-                    "request": request,
-                    "error": "Файл не импортирован: нужен .xlsx-файл выгрузки Jira "
-                    "с листами «Исполнители», «ПМ» и «зп в час».",
-                },
+                {"request": request, "error": message},
             )
 
         # Импорт из UI обязан доходить до фактов: staging сам по себе отчётам

@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from openpyxl import Workbook
 from sqlalchemy import text
 
+from app import ui as ui_module
 from app.database import engine
 from main import app
 
@@ -160,3 +161,59 @@ def test_import_ui_date_from_filename_and_autoseed_employees():
             assert rates == 2
     finally:
         _cleanup(batch_max, logins, project)
+
+
+def test_import_ui_replace_calls_reset(monkeypatch):
+    suffix = uuid4().hex[:6]
+    login = f"test_import_{suffix}"
+    rate_only_login = f"test_import_rate_{suffix}"
+    project = f"TestImportProject_{suffix}"
+    logins = [login, rate_only_login]
+
+    with engine.begin() as conn:
+        batch_max = conn.execute(text("SELECT coalesce(max(id), 0) FROM import_batch")).scalar()
+        for item in logins:
+            conn.execute(text("DELETE FROM employees WHERE jira_login = :l"), {"l": item})
+
+    calls: list[bool] = []
+    monkeypatch.setattr(ui_module, "reset_business_data", lambda: calls.append(True))
+
+    try:
+        response = client.post(
+            "/import",
+            files={
+                "file": (
+                    "Production_11-2026.xlsx",
+                    _workbook(login, rate_only_login, project),
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
+            data={"period": "2026-11", "replace": "on"},
+        )
+
+        assert response.status_code == 200
+        assert calls == [True], "галочка «Заменить» не вызвала очистку"
+        assert "Файл импортирован" in response.text
+    finally:
+        _cleanup(batch_max, logins, project)
+
+
+def test_import_ui_replace_invalid_file_keeps_data(monkeypatch):
+    calls: list[bool] = []
+    monkeypatch.setattr(ui_module, "reset_business_data", lambda: calls.append(True))
+
+    response = client.post(
+        "/import",
+        files={
+            "file": (
+                "broken.xlsx",
+                b"not an excel file",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+        data={"replace": "on"},
+    )
+
+    assert response.status_code == 200
+    assert "Старые данные не удалены" in response.text
+    assert calls == [], "битый файл не должен очищать БД"
