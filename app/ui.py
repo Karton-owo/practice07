@@ -20,6 +20,7 @@ from fastapi import APIRouter, Form, Request, UploadFile, File
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import text
 
+from app import cloud_export
 from app.database import SessionLocal
 from app.importer import parse_report_period, promote_to_fact, run_import
 
@@ -112,6 +113,58 @@ def upload_file(
     finally:
         if tmp_path and os.path.exists(tmp_path):
             os.remove(tmp_path)
+
+
+@router.post("/cloud/upload")
+def upload_cloud(
+    request: Request,
+    cloud_login: str = Form(...),
+    cloud_password: str = Form(...),
+    cloud_folder: str = Form(cloud_export.DEFAULT_FOLDER),
+):
+    """Собирает три справочника и отправляет их в Nextcloud по WebDAV.
+
+    Пароль не сохраняется: он нужен только для Basic Auth в этом запросе.
+    """
+    context = {
+        "request": request,
+        "cloud_login": cloud_login,
+        "cloud_folder": cloud_folder,
+    }
+
+    # Пустое поле папки не должно сваливать файлы в корень облака.
+    cloud_folder = (cloud_folder or "").strip() or cloud_export.DEFAULT_FOLDER
+    context["cloud_folder"] = cloud_folder
+
+    session = SessionLocal()
+    try:
+        files = cloud_export.build_reference_files(session)
+    except Exception as exc:
+        context["cloud_error"] = f"Не удалось собрать справочники: {exc}"
+        return templates.TemplateResponse("index.html", context)
+    finally:
+        session.close()
+
+    try:
+        uploaded = cloud_export.upload_to_nextcloud(
+            cloud_login, cloud_password, cloud_folder, files
+        )
+    except cloud_export.CloudUploadError as exc:
+        message = str(exc)
+        if exc.uploaded:
+            message += " Уже загружено: " + ", ".join(exc.uploaded) + "."
+        context["cloud_error"] = message
+        return templates.TemplateResponse("index.html", context)
+    except Exception as exc:
+        # httpx/сетевые ошибки: не показываем пароль и не логируем его
+        context["cloud_error"] = f"Ошибка выгрузки в облако: {exc}"
+        return templates.TemplateResponse("index.html", context)
+
+    context["cloud_success"] = (
+        f"Загружено файлов: {len(uploaded)} в папку «{cloud_folder}»: "
+        + ", ".join(uploaded)
+    )
+    return templates.TemplateResponse("index.html", context)
 
 
 @router.get("/report/cost")
