@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [feature/db-schema, main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: jira_analytics
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U app -d jira_analytics"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql+psycopg2://app:app@localhost:5432/jira_analytics
+      PYTHONPATH: ${{ github.workspace }}/app
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Зависимости
+        run: pip install -r requirements.txt
+
+      - name: Миграции
+        run: alembic upgrade head
+
+      - name: Тесты
+        run: pytest -q

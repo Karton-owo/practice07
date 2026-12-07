@@ -53,3 +53,16 @@ docker compose exec app alembic upgrade head
 
 `Excel -> stg_* (текст + md5-хэш) -> валидация -> fact_hours/rates`.
 Подробнее о дублях ноябрьской выгрузки: `docs/IMPORT_NOTES.md`.
+
+## Ход практики и проверка статуса
+
+Чек-лист задач и владельцев — `docs/STATUS.md` (единая точка правды).
+Проверка «заявлено vs реально» (БД, API, файлы) — перед каждым push:
+
+```
+docker compose exec app python -m tools.check_status
+docker compose exec app python -m tools.check_status --tests
+```
+
+Каждый push в `feature/db-schema` дополнительно прогоняет тесты в GitHub
+Actions (`.github/workflows/ci.yml`).
