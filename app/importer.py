@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import re
 import sys
+import zipfile
 from collections import defaultdict
 from datetime import date, datetime
 from decimal import Decimal
@@ -82,10 +84,113 @@ def parse_report_period(
     return None
 
 
-def load_excel(file_path: str | Path) -> dict[str, pd.DataFrame]:
+# Русский Excel сохраняет CSV в cp1251, а «Сохранить как CSV UTF-8» — в utf-8-sig.
+# Пробуем по порядку, а не угадываем расширением.
+_CSV_ENCODINGS = ("utf-8-sig", "cp1251")
+SOURCE_SUFFIXES = {".xlsx", ".xlsm", ".csv", ".zip"}
+
+
+def _normalize(df: pd.DataFrame) -> pd.DataFrame:
+    return df.astype(object).where(pd.notna(df), None)
+
+
+def _read_csv(data) -> pd.DataFrame:
+    """CSV без угадывания разделителя вручную: sep=None + python-engine сам найдёт , или ;."""
+    last_error: Exception | None = None
+    for encoding in _CSV_ENCODINGS:
+        try:
+            if isinstance(data, (bytes, bytearray)):
+                df = pd.read_csv(
+                    io.BytesIO(data), dtype=str, sep=None, engine="python",
+                    encoding=encoding,
+                )
+            else:
+                df = pd.read_csv(
+                    data, dtype=str, sep=None, engine="python", encoding=encoding,
+                )
+            return _normalize(df)
+        except UnicodeDecodeError as exc:
+            last_error = exc
+    raise ValueError(f"не удалось прочитать CSV ни в utf-8, ни в cp1251: {last_error}")
+
+
+def _detect_csv_sheet(df: pd.DataFrame) -> str:
+    """
+    Один CSV = один лист (в CSV нет страниц). Лист определяем по заголовкам:
+
+    - есть колонки ставок -> «зп в час»;
+    - есть колонки фактов и хотя бы одна дата -> «Исполнители»;
+    - есть колонки фактов, дат нет -> «ПМ» (сводка «отработал норму», без дат).
+    """
+    if all(col in df.columns for col in COLUMN_MAP["зп в час"]):
+        return "зп в час"
+
+    fact_cols = COLUMN_MAP["Исполнители"]
+    if all(col in df.columns for col in fact_cols):
+        date_col = "дата списания времени"
+        has_dates = any(
+            str(value).strip() not in ("", "None", "nan")
+            for value in df[date_col].tolist()
+        )
+        return "Исполнители" if has_dates else "ПМ"
+
+    raise ValueError(
+        "в CSV нет колонок ни листа «Исполнители»/«ПМ», ни листа «зп в час»; "
+        f"фактические заголовки: {list(df.columns)}"
+    )
+
+
+def _load_zip(path: Path) -> dict[str, pd.DataFrame]:
+    """
+    ZIP с CSV внутри: имена файлов не важны (кириллица в архивах Windows
+    часто ломается), лист определяется по колонкам. Дубли листов - ошибка:
+    непонятно, какой файл главнее.
+    """
+    frames: dict[str, pd.DataFrame] = {}
+    with zipfile.ZipFile(path) as archive:
+        for info in archive.infolist():
+            if info.is_dir() or not info.filename.lower().endswith(".csv"):
+                continue
+            df = _read_csv(archive.read(info))
+            try:
+                sheet_name = _detect_csv_sheet(df)
+            except ValueError as exc:
+                raise ValueError(f"{info.filename}: {exc}") from exc
+            if sheet_name in frames:
+                raise ValueError(
+                    f"в архиве два CSV одного листа «{sheet_name}»: "
+                    f"{info.filename} - оставьте по одному файлу на лист"
+                )
+            frames[sheet_name] = df
+
+    if not frames:
+        raise ValueError("в ZIP нет ни одного .csv")
+    return frames
+
+
+def load_source(file_path: str | Path) -> dict[str, pd.DataFrame]:
+    """
+    Читает выгрузку в {имя листа: DataFrame}.
+
+    - .xlsx/.xlsm - книга с тремя листами (как раньше, все три обязательны);
+    - .csv - один лист, тип определяется по заголовкам;
+    - .zip - архив с CSV (по одному на лист), удобно разом загрузить три.
+    """
     path = Path(file_path)
     if not path.is_file():
         raise FileNotFoundError(f"файл не найден: {path}")
+
+    suffix = path.suffix.lower()
+    if suffix == ".csv":
+        df = _read_csv(path)
+        return {_detect_csv_sheet(df): df}
+    if suffix == ".zip":
+        return _load_zip(path)
+    if suffix not in {".xlsx", ".xlsm"}:
+        raise ValueError(
+            f"неподдерживаемый формат {suffix or '(без расширения)'}: "
+            "ожидается .xlsx, .csv или .zip с CSV"
+        )
 
     try:
         xl = pd.ExcelFile(path)
@@ -99,8 +204,12 @@ def load_excel(file_path: str | Path) -> dict[str, pd.DataFrame]:
     frames: dict[str, pd.DataFrame] = {}
     for sheet_name in SHEETS:
         df = pd.read_excel(xl, sheet_name=sheet_name, dtype=str)
-        frames[sheet_name] = df.astype(object).where(pd.notna(df), None)
+        frames[sheet_name] = _normalize(df)
     return frames
+
+
+# Обратная совместимость: старое имя использовалось в make_fixture.py и доках.
+load_excel = load_source
 
 
 def _build_rows(df: pd.DataFrame, sheet_name: str) -> list[dict[str, Any]]:
@@ -299,7 +408,7 @@ def run_import(file_path: str, period_str: str | None = None) -> list:
     """
     print(f"Начинаю импорт файла: {file_path}")
     try:
-        frames = load_excel(file_path)
+        frames = load_source(file_path)
     except (FileNotFoundError, ValueError) as exc:
         print(f"ошибка: {exc}")
         return []
