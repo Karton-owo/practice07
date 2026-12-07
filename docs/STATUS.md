@@ -37,7 +37,7 @@
 | ID | Задача | Кто | Статус | DoD / как проверить | Коммит |
 |---|---|---|---|---|---|
 | K4 | Бэкап БД: скрипт `pg_dump` + расписание (cron/сервис в compose) + retention | Крис | ⬜ | `check_status.py` → K4 ✅; файл дампа появляется в `./backups` | — |
-| L3 | Nginx reverse-proxy перед приложением | Лиза | ⬜ | `check_status.py` → L3 ✅; `curl localhost/health` через nginx | — |
+| L3 | Nginx reverse-proxy перед приложением | Лиза | ✅ | `check_status.py` → L3 ✅; `curl localhost/health` через nginx | `c68005a` 07.12 |
 | L4 | Отчёт, презентация, дневник (21 день) | Лиза | ⬜ | файлы в `Практика/3 курс`, разделы заполнены | — |
 
 ## Данные (внешний блокер, не код)
