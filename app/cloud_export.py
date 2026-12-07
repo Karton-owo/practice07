@@ -5,10 +5,10 @@
 с двухфакторной аутентификацией Nextcloud вместо обычного пароля нужен
 «пароль приложения» (Settings → Security → App passwords).
 
-Три файла (отдельные XLSX, как выбрано в UI):
-    Справочник_отсутствий.xlsx          — absences + employees
-    Соответствие_общих_проектов.xlsx    — allocation_rules + projects
-    Справочник_ЗП.xlsx                  — rates + employees (история ставок)
+Три файла (отдельные XLSX, как выбрано в UI), имя включает дату выгрузки:
+    Справочник_отсутствий_YYYY-MM-DD.xlsx          — absences + employees
+    Соответствие_общих_проектов_YYYY-MM-DD.xlsx    — allocation_rules + projects
+    Справочник_ЗП_YYYY-MM-DD.xlsx                  — rates + employees (история ставок)
 
 Куда кладём: {NEXTCLOUD_URL}/remote.php/dav/files/{login}/{folder}/{file}.
 Папку по умолчанию можно переопределить полем формы (например, если
@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import os
+from datetime import date
 from io import BytesIO
 from urllib.parse import quote
 
@@ -29,10 +30,20 @@ from sqlalchemy.orm import Session
 DEFAULT_BASE_URL = "https://nextcloud.neuro.net"
 DEFAULT_FOLDER = "/PMO Calculator"
 
-# Имена файлов — константы, чтобы UI, тесты и облако говорили об одном.
-ABSENCES_FILE = "Справочник_отсутствий.xlsx"
-ALLOCATION_FILE = "Соответствие_общих_проектов.xlsx"
-RATES_FILE = "Справочник_ЗП.xlsx"
+# Базовые имена файлов; фактическое имя дополняется датой выгрузки.
+ABSENCES_FILE_STEM = "Справочник_отсутствий"
+ALLOCATION_FILE_STEM = "Соответствие_общих_проектов"
+RATES_FILE_STEM = "Справочник_ЗП"
+
+# Имена без даты (для обратной совместимости/ссылок в коде).
+ABSENCES_FILE = f"{ABSENCES_FILE_STEM}.xlsx"
+ALLOCATION_FILE = f"{ALLOCATION_FILE_STEM}.xlsx"
+RATES_FILE = f"{RATES_FILE_STEM}.xlsx"
+
+
+def _dated_name(stem: str, export_date: date | None = None) -> str:
+    d = (export_date or date.today()).isoformat()
+    return f"{stem}_{d}.xlsx"
 
 ABSENCE_TYPE_RU = {
     "vacation": "отпуск",
@@ -166,12 +177,14 @@ def _rates_xlsx(session: Session) -> bytes:
     )
 
 
-def build_reference_files(session: Session) -> dict[str, bytes]:
-    """Три XLSX-справочника в памяти: имя файла -> содержимое."""
+def build_reference_files(
+    session: Session, export_date: date | None = None
+) -> dict[str, bytes]:
+    """Три XLSX-справочника в памяти: имя файла -> содержимое (с датой выгрузки)."""
     return {
-        ABSENCES_FILE: _absences_xlsx(session),
-        ALLOCATION_FILE: _allocation_xlsx(session),
-        RATES_FILE: _rates_xlsx(session),
+        _dated_name(ABSENCES_FILE_STEM, export_date): _absences_xlsx(session),
+        _dated_name(ALLOCATION_FILE_STEM, export_date): _allocation_xlsx(session),
+        _dated_name(RATES_FILE_STEM, export_date): _rates_xlsx(session),
     }
 
 

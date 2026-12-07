@@ -18,10 +18,14 @@ from sqlalchemy import text
 from app import cloud_export
 from app.cloud_export import (
     ABSENCES_FILE,
+    ABSENCES_FILE_STEM,
     ALLOCATION_FILE,
+    ALLOCATION_FILE_STEM,
     RATES_FILE,
+    RATES_FILE_STEM,
     XLSX_MIME,
     CloudUploadError,
+    _dated_name,
     build_reference_files,
     upload_to_nextcloud,
 )
@@ -120,13 +124,17 @@ def _rows(content: bytes, sheet_name: str) -> list[tuple]:
 def test_build_reference_files_three_xlsx():
     suffix = _suffix()
     emp_id, project_ids = _seed(suffix)
+    export_date = date(2026, 12, 7)
     try:
         with SessionLocal() as db:
-            files = build_reference_files(db)
+            files = build_reference_files(db, export_date=export_date)
 
-        assert set(files) == {ABSENCES_FILE, ALLOCATION_FILE, RATES_FILE}
+        absences_name = _dated_name(ABSENCES_FILE_STEM, export_date)
+        allocation_name = _dated_name(ALLOCATION_FILE_STEM, export_date)
+        rates_name = _dated_name(RATES_FILE_STEM, export_date)
+        assert set(files) == {absences_name, allocation_name, rates_name}
 
-        absences = _rows(files[ABSENCES_FILE], "Отсутствия")
+        absences = _rows(files[absences_name], "Отсутствия")
         assert absences[0] == ("Логин Jira", "Сотрудник", "Тип отсутствия", "Дата")
         assert any(
             row[1] == "Тест Облако"
@@ -135,7 +143,7 @@ def test_build_reference_files_three_xlsx():
             for row in absences[1:]
         )
 
-        allocation = _rows(files[ALLOCATION_FILE], "Общие проекты")
+        allocation = _rows(files[allocation_name], "Общие проекты")
         assert allocation[0] == ("Общий проект", "Целевой проект", "Вес")
         assert any(
             row[0] == f"TestCloudGeneral_{suffix}"
@@ -144,7 +152,7 @@ def test_build_reference_files_three_xlsx():
             for row in allocation[1:]
         )
 
-        rates = _rows(files[RATES_FILE], "Ставки")
+        rates = _rows(files[rates_name], "Ставки")
         assert rates[0] == (
             "Логин Jira",
             "Сотрудник",
@@ -256,9 +264,16 @@ def test_cloud_upload_route_reports_success(monkeypatch):
         assert captured["login"] == "user@example.com"
         assert captured["password"] == "secret"
         assert captured["folder"] == "/PMO Calculator"
-        assert set(captured["files"]) == {ABSENCES_FILE, ALLOCATION_FILE, RATES_FILE}
 
-        rates = _rows(captured["files"][RATES_FILE], "Ставки")
+        today = date.today()
+        absences_name = _dated_name(ABSENCES_FILE_STEM, today)
+        allocation_name = _dated_name(ALLOCATION_FILE_STEM, today)
+        rates_name = _dated_name(RATES_FILE_STEM, today)
+        assert set(captured["files"]) == {absences_name, allocation_name, rates_name}
+        # имена должны быть подписаны датой
+        assert all(today.isoformat() in name for name in captured["files"])
+
+        rates = _rows(captured["files"][rates_name], "Ставки")
         assert any(
             row[0] == f"test_cloud_{suffix}" and row[1] == "Тест Облако"
             for row in rates[1:]
