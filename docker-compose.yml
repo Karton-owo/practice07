@@ -45,5 +45,36 @@ services:
     depends_on:
       - app
 
+  # K4: ежедневный бэкап. Отдельный cron-демон не нужен: cron-подобный цикл
+  # «сделать дамп -> поспать сутки» живёт в entrypoint сервиса.
+  # Код возврата дампа не роняет контейнер: следующая попытка через сутки.
+  backup:
+    image: postgres:16
+    container_name: jira_backup
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGUSER: app
+      PGPASSWORD: app
+      PGDATABASE: jira_analytics
+      BACKUP_DIR: /backups
+      RETENTION_DAYS: "7"
+    volumes:
+      - ./backups:/backups
+      - ./tools/backup_db.sh:/usr/local/bin/backup_db.sh:ro
+    # /bin/sh + tr: файл из Windows-checkout может быть с CRLF, в контейнере
+    # приводим его к LF перед запуском.
+    entrypoint: ["/bin/sh"]
+    command:
+      - -c
+      - >
+        tr -d '\r' < /usr/local/bin/backup_db.sh > /tmp/backup_db.sh &&
+        chmod +x /tmp/backup_db.sh &&
+        while true; do /tmp/backup_db.sh || echo "backup failed"; sleep 86400; done
+
+
 volumes:
   pgdata:

@@ -49,6 +49,29 @@ docker compose up -d
 docker compose exec app alembic upgrade head
 ```
 
+### Бэкап и восстановление
+
+Живой источник данных — том `pgdata`. Бэкап делает отдельный сервис `backup`
+(`docker compose up -d`): `tools/backup_db.sh` кладёт `pg_dump -Fc` в
+`./backups/jira_analytics_YYYYMMDD_HHMMSS.dump` и раз в сутки удаляет дампы
+старше 7 дней (retention). Дамп в custom-формате, поэтому восстанавливается
+через `pg_restore`.
+
+Ручной бэкап (entrypoint сервиса приводит файл к LF, затем запускает):
+
+```
+docker compose run --rm backup -c "tr -d '\r' < /usr/local/bin/backup_db.sh > /tmp/backup_db.sh && sh /tmp/backup_db.sh"
+```
+
+Проверка восстановления — всегда в отдельную БД, не поверх рабочей:
+
+```
+docker compose exec db createdb -U app jira_analytics_restore
+docker compose run --rm --entrypoint pg_restore backup \
+  -d jira_analytics_restore --no-owner /backups/jira_analytics_YYYYMMDD_HHMMSS.dump
+docker compose exec db psql -U app -d jira_analytics_restore -c "SELECT count(*) FROM fact_hours;"
+```
+
 ## Импорт данных
 
 `Excel -> stg_* (текст + md5-хэш) -> валидация -> fact_hours/rates`.
