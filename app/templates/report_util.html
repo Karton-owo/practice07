@@ -12,6 +12,7 @@
                 <th>Сотрудник</th>
                 <th>Месяц</th>
                 <th>Часы</th>
+                <th>Среднее в день</th>
                 <th>Норма</th>
                 <th>Отсутствия, ч</th>
                 <th>Расчётные, ч</th>
@@ -25,6 +26,7 @@
                 <td>{{ row.full_name }}</td>
                 <td>{{ row.period }}</td>
                 <td>{{ row.hours }}</td>
+                <td>{{ row.avg_per_day }}</td>
                 <td>{{ row.norm_hours }}</td>
                 <td>{{ row.absent_hours }}</td>
                 <td>{{ row.available_hours }}</td>
@@ -38,7 +40,7 @@
                 </td>
             </tr>
             {% else %}
-            <tr><td colspan="8" class="text-center">Нет данных</td></tr>
+            <tr><td colspan="9" class="text-center">Нет данных</td></tr>
             {% endfor %}
         </tbody>
     </table>

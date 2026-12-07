@@ -248,9 +248,24 @@ def report_cost(request: Request):
 def report_util(request: Request):
     db = SessionLocal()
     try:
-        rows = db.execute(text(
-            "SELECT * FROM v_utilization ORDER BY utilization_pct DESC NULLS LAST"
-        )).fetchall()
+        # «Среднее в день» по ТЗ 2.5: списанные часы / рабочие дни месяца
+        # по производственному календарю. Делим на календарную норму дней,
+        # а не на дни со списаниями: иначе прогульщик с одним днём работы
+        # выглядел бы как человек с огромной загрузкой.
+        rows = db.execute(text("""
+            WITH workdays AS (
+                SELECT date_trunc('month', calendar_date)::date AS period,
+                       count(*) AS working_days
+                FROM production_calendar
+                WHERE is_working_day
+                GROUP BY 1
+            )
+            SELECT v.*,
+                   round(v.hours / NULLIF(w.working_days, 0), 2) AS avg_per_day
+            FROM v_utilization v
+            LEFT JOIN workdays w ON w.period = v.period
+            ORDER BY v.utilization_pct DESC NULLS LAST
+        """)).fetchall()
         return templates.TemplateResponse(
             "report_util.html", {"request": request, "data": rows})
     finally:
