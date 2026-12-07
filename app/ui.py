@@ -63,6 +63,19 @@ def upload_file(
 
         import_result = run_import(tmp_path, period_str=period_value)
 
+        # run_import вернул пустой список - файл не открылся или в нём нет
+        # ожидаемых листов. Раньше UI показывал "Файл импортирован: " и
+        # человек думал, что данные загрузились. Честнее сказать об ошибке.
+        if not import_result:
+            return templates.TemplateResponse(
+                "index.html",
+                {
+                    "request": request,
+                    "error": "Файл не импортирован: нужен .xlsx-файл выгрузки Jira "
+                    "с листами «Исполнители», «ПМ» и «зп в час».",
+                },
+            )
+
         # Импорт из UI обязан доходить до фактов: staging сам по себе отчётам
         # не нужен, а promote_to_fact в CLI никто из пользователей не вызовет.
         # promote идемпотентен: повторный файл даст +0 (UNIQUE jira_worklog_id).
