@@ -54,6 +54,20 @@ docker compose exec app alembic upgrade head
 `Excel -> stg_* (текст + md5-хэш) -> валидация -> fact_hours/rates`.
 Подробнее о дублях ноябрьской выгрузки: `docs/IMPORT_NOTES.md`.
 
+## Nginx (reverse-proxy)
+
+Наружу смотрит только nginx, приложение — во внутренней сети compose:
+
+- `http://localhost:8080` — точка входа для пользователей (форма, отчёты, API);
+- `http://localhost:8000` — приложение напрямую, оставлено для отладки.
+
+Конфиг — `deploy/nginx.conf`: `client_max_body_size 25m` (выгрузки Jira) и
+таймауты 300 с (импорт 2–3 тыс. строк дольше дефолтных 60 с). Проверка:
+
+```
+curl localhost:8080/health
+```
+
 ## Ход практики и проверка статуса
 
 Чек-лист задач и владельцев — `docs/STATUS.md` (единая точка правды).
