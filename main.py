@@ -15,6 +15,10 @@ app.include_router(ui_router)
 from app.rates_api import router as rates_router  # noqa: E402
 app.include_router(rates_router)
 
+# Отсутствия: отпуска/больничные, уменьшают норму в v_utilization.
+from app.absences_api import router as absences_router  # noqa: E402
+app.include_router(absences_router)
+
 # --- 1. СНАЧАЛА ВСЕ МОДЕЛИ (Pydantic) ---
 class EmployeeCreate(BaseModel):
     jira_login: str = Field(..., min_length=1)

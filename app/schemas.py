@@ -1,4 +1,4 @@
-"""Pydantic-схемы для ставок (POST /rates).
+"""Pydantic-схемы для ставок (POST /rates) и отсутствий (POST /absences).
 
 Отделены от main.py сознательно: схемы переиспользуются роутером и тестами.
 GENERATED-колонка hourly_rate отдаётся наружу как evidence, что ставка
@@ -6,6 +6,7 @@ GENERATED-колонка hourly_rate отдаётся наружу как eviden
 """
 from datetime import date
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -26,5 +27,24 @@ class RateOut(BaseModel):
     hourly_rate: Decimal  # из GENERATED-колонки, руками не ставится
     valid_from: date
     valid_to: date | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AbsenceCreate(BaseModel):
+    """Одна строка = один день отсутствия (часы не храним: их даёт календарь)."""
+
+    employee_id: int
+    # Значения совпадают с CHECK absences_absence_type_check в БД: если
+    # добавим новый тип, придётся менять и миграцию, и Literal.
+    absence_type: Literal["vacation", "sick", "time_off"]
+    absence_date: date
+
+
+class AbsenceOut(BaseModel):
+    id: int
+    employee_id: int
+    absence_type: str
+    absence_date: date
 
     model_config = ConfigDict(from_attributes=True)

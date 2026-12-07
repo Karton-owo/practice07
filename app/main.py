@@ -11,6 +11,11 @@ app = FastAPI(title="Jira Analytics API")
 from app.ui import router as ui_router  # noqa: E402  (после app: циклических импортов нет)
 app.include_router(ui_router)
 
+# Отсутствия: роутер общий с корневым main.py (uvicorn стартует его, но
+# часть тестов импортирует именно app.main - набор роутов обязан совпадать).
+from app.absences_api import router as absences_router  # noqa: E402
+app.include_router(absences_router)
+
 # Ставки: CRUD поверх общего SCD-2 сервиса (app/rates.py - зона Крис).
 from app import rates as rates_service  # noqa: E402
 from app.schemas import RateCreate, RateOut  # noqa: E402
