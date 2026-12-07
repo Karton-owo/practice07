@@ -118,7 +118,9 @@ def upload_file(
 def report_cost(request: Request):
     db = SessionLocal()
     try:
-        sql = text("SELECT * FROM v_project_cost ORDER BY total_cost DESC NULLS LAST")
+        # Порядок по итоговым часам: стоимость бывает неполной (нет ставок),
+        # а часы заполнены всегда - таблица не прыгает при каждом импорте.
+        sql = text("SELECT * FROM v_project_cost ORDER BY total_hours DESC")
         result = db.execute(sql).fetchall()
 
         return templates.TemplateResponse(

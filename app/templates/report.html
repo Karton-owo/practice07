@@ -2,32 +2,51 @@
 
 {% block content %}
 <div class="container mt-5">
-    <h2>Траты по проектам</h2>
-    <p class="text-muted">Часы и стоимость. «Часы без ставки» — часы сотрудников, у которых ещё не задан оклад.</p>
-    
-        <table class="table table-striped mt-4">
+    <h2>Стоимость проектов</h2>
+    <p class="text-muted">
+        «Собственные часы» — списания прямо на проект, «Часы из общих» — доля по
+        правилам аллокации. Итого = собственные + из общих. Стоимость считается
+        по ставке, действовавшей на дату списания.
+    </p>
+
+    <table class="table table-striped mt-4 align-middle">
         <thead>
             <tr>
                 <th>Проект</th>
-                <th>Свои часы</th>
-                <th>Стоимость</th>
-                <th>Часы без ставки</th>
+                <th class="text-end">Собственные часы</th>
+                <th class="text-end">Часы из общих</th>
+                <th class="text-end">Итого часов</th>
+                <th class="text-end">Итого стоимость</th>
             </tr>
         </thead>
         <tbody>
             {% for row in data %}
             <tr>
-                <td>{{ row.project_name }}</td>
-                <td>{{ row.own_hours }}</td>
-                <td>{{ row.total_cost }}</td>
-                <td>{{ row.hours_without_rate }}</td>
+                <td>
+                    {{ row.project_name }}
+                    {% if row.is_general %}<span class="badge bg-secondary ms-1">общий</span>{% endif %}
+                    {% if row.hours_without_rate and row.hours_without_rate > 0 %}
+                    <span class="badge bg-warning text-dark ms-1"
+                          title="Часы сотрудников без ставки: стоимость по ним не посчитана">без ставки: {{ row.hours_without_rate|round(2) }} ч</span>
+                    {% endif %}
+                </td>
+                <td class="text-end">{{ row.own_hours|round(2) }}</td>
+                <td class="text-end">{{ row.hours_from_general|round(2) }}</td>
+                <td class="text-end fw-semibold">{{ row.total_hours|round(2) }}</td>
+                <td class="text-end">
+                    {% if row.total_cost is not none %}
+                        {{ row.total_cost|round(2) }} ₽
+                    {% else %}
+                        <span class="text-muted" title="Нет ставки у части сотрудников">—</span>
+                    {% endif %}
+                </td>
             </tr>
             {% else %}
-            <tr><td colspan="4" class="text-center">Нет данных</td></tr>
+            <tr><td colspan="5" class="text-center">Нет данных</td></tr>
             {% endfor %}
         </tbody>
     </table>
-    
+
     <a href="/" class="btn btn-secondary mt-3">Назад к загрузке</a>
 </div>
 {% endblock %}
