@@ -1,0 +1,137 @@
+"""HTTP-слой правил аллокации общих проектов (ТЗ 2.4).
+
+Правила задаются НАБОРОМ на общий проект: при сохранении старый набор
+удаляется и вставляется новый в одной транзакции. Так удобнее, чем
+править по одной строке: constraint trigger `trg_allocation_weights_sum`
+проверяет сумму весов = 1 в конце транзакции (DEFERRABLE), поэтому
+промежуточные состояния 0.6 + 0.4 не считаются ошибкой.
+"""
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app import models
+from app.database import get_db
+from app.schemas import (
+    AllocationRuleOut,
+    AllocationRulesSet,
+    ProjectGeneralFlag,
+    ProjectOut,
+)
+
+router = APIRouter()
+
+
+@router.post("/projects/{project_id}/general", response_model=ProjectOut)
+def set_general(project_id: int, payload: ProjectGeneralFlag, db: Session = Depends(get_db)):
+    """Пометить проект общим (или снять пометку). Правила аллокации - ниже."""
+    project = db.get(models.Project, project_id)
+    if project is None:
+        raise HTTPException(404, "Проект не найден")
+
+    project.is_general = payload.is_general
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        # Например, попытка снять флаг у проекта, на который уже размазаны часы
+        db.rollback()
+        raise HTTPException(409, f"Не удалось изменить флаг: {exc.orig}")
+    db.refresh(project)
+    return project
+
+
+@router.get("/allocation-rules", response_model=list[AllocationRuleOut])
+def list_rules(
+    general_project_id: int | None = Query(None, description="Только правила этого общего проекта"),
+    db: Session = Depends(get_db),
+):
+    query = db.query(models.AllocationRule)
+    if general_project_id is not None:
+        query = query.filter(
+            models.AllocationRule.general_project_id == general_project_id
+        )
+    return query.order_by(
+        models.AllocationRule.general_project_id,
+        models.AllocationRule.target_project_id,
+    ).all()
+
+
+@router.post("/allocation-rules", response_model=list[AllocationRuleOut], status_code=201)
+def replace_rules(payload: AllocationRulesSet, db: Session = Depends(get_db)):
+    """
+    Полная замена набора правил общего проекта.
+
+    Сумма весов обязана быть 1 (проверяет триггер БД на COMMIT). Дубли
+    целевых проектов и аллокация проекта на себя отсекаются ограничениями:
+    веса - это доли, а не независимые суммы.
+    """
+    general = db.get(models.Project, payload.general_project_id)
+    if general is None:
+        raise HTTPException(404, "Общий проект не найден")
+    if not general.is_general:
+        raise HTTPException(
+            409,
+            "Проект не помечен общим: сначала POST /projects/{id}/general",
+        )
+
+    targets = [rule.target_project_id for rule in payload.rules]
+    if len(targets) != len(set(targets)):
+        raise HTTPException(422, "Целевые проекты в наборе повторяются")
+
+    existing = {
+        p.id for p in db.query(models.Project.id).filter(models.Project.id.in_(targets))
+    }
+    missing = [t for t in targets if t not in existing]
+    if missing:
+        raise HTTPException(404, f"Целевые проекты не найдены: {missing}")
+
+    db.query(models.AllocationRule).filter(
+        models.AllocationRule.general_project_id == payload.general_project_id
+    ).delete(synchronize_session=False)
+
+    for rule in payload.rules:
+        db.add(
+            models.AllocationRule(
+                general_project_id=payload.general_project_id,
+                target_project_id=rule.target_project_id,
+                weight_coefficient=rule.weight_coefficient,
+            )
+        )
+
+    try:
+        # COMMIT здесь - момент проверки DEFERRABLE-триггера суммы весов
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            409,
+            "Набор правил отклонён БД: сумма весов должна быть 1, "
+            "проект не может аллоцироваться на себя. " + str(exc.orig),
+        )
+
+    return (
+        db.query(models.AllocationRule)
+        .filter(models.AllocationRule.general_project_id == payload.general_project_id)
+        .order_by(models.AllocationRule.target_project_id)
+        .all()
+    )
+
+
+@router.delete("/allocation-rules/{rule_id}", status_code=204)
+def delete_rule(rule_id: int, db: Session = Depends(get_db)):
+    """Удалить одно правило. Сумма весов перестанет быть 1 - триггер остановит."""
+    rule = db.get(models.AllocationRule, rule_id)
+    if rule is None:
+        raise HTTPException(404, "Правило не найдено")
+
+    db.delete(rule)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            409,
+            "Удаление нарушит сумму весов = 1; правьте набором через POST /allocation-rules. "
+            + str(exc.orig),
+        )
+    return None

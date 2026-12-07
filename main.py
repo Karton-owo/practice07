@@ -19,6 +19,10 @@ app.include_router(rates_router)
 from app.absences_api import router as absences_router  # noqa: E402
 app.include_router(absences_router)
 
+# Правила аллокации общих проектов (ТЗ 2.4).
+from app.allocation_api import router as allocation_router  # noqa: E402
+app.include_router(allocation_router)
+
 # --- 1. СНАЧАЛА ВСЕ МОДЕЛИ (Pydantic) ---
 class EmployeeCreate(BaseModel):
     jira_login: str = Field(..., min_length=1)

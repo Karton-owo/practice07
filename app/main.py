@@ -16,6 +16,10 @@ app.include_router(ui_router)
 from app.absences_api import router as absences_router  # noqa: E402
 app.include_router(absences_router)
 
+# Правила аллокации общих проектов (ТЗ 2.4): роутер общий с корневым main.py.
+from app.allocation_api import router as allocation_router  # noqa: E402
+app.include_router(allocation_router)
+
 # Ставки: CRUD поверх общего SCD-2 сервиса (app/rates.py - зона Крис).
 from app import rates as rates_service  # noqa: E402
 from app.schemas import RateCreate, RateOut  # noqa: E402

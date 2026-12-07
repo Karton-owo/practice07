@@ -48,3 +48,40 @@ class AbsenceOut(BaseModel):
     absence_date: date
 
     model_config = ConfigDict(from_attributes=True)
+
+
+# --- Правила аллокации общих проектов (ТЗ 2.4) ---
+
+class ProjectGeneralFlag(BaseModel):
+    is_general: bool
+
+
+class ProjectOut(BaseModel):
+    id: int
+    name: str
+    class_id: int | None = None
+    is_general: bool
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AllocationRuleIn(BaseModel):
+    target_project_id: int
+    # gt=0 и le=1 повторяют CHECK в БД: доля не может быть нулевой/больше целого
+    weight_coefficient: Decimal = Field(..., gt=0, le=1)
+
+
+class AllocationRulesSet(BaseModel):
+    """Полный набор правил одного общего проекта (замена, а не patch)."""
+
+    general_project_id: int
+    rules: list[AllocationRuleIn] = Field(..., min_length=1)
+
+
+class AllocationRuleOut(BaseModel):
+    id: int
+    general_project_id: int
+    target_project_id: int
+    weight_coefficient: Decimal
+
+    model_config = ConfigDict(from_attributes=True)

@@ -22,6 +22,15 @@ def _cleanup_test_rows():
     # префиксы тестовых сущностей (см. tests/test_*): только они и удаляем
     with engine.begin() as conn:
         conn.execute(text(
+            "DELETE FROM allocation_rules WHERE general_project_id IN "
+            "(SELECT id FROM projects WHERE name LIKE 'test\\_alloc\\_%') "
+            "OR target_project_id IN "
+            "(SELECT id FROM projects WHERE name LIKE 'test\\_alloc\\_%')"
+        ))
+        conn.execute(text(
+            "DELETE FROM projects WHERE name LIKE 'test\\_alloc\\_%'"
+        ))
+        conn.execute(text(
             "DELETE FROM rates WHERE employee_id IN "
             "(SELECT id FROM employees WHERE jira_login LIKE 'test\\_%' "
             "OR jira_login LIKE 'rt\\_%' OR jira_login LIKE 'other\\_%')"
