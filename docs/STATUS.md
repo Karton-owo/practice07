@@ -20,7 +20,7 @@
 | ID | Задача (ТЗ) | Кто | Статус | DoD / как проверить | Коммит |
 |---|---|---|---|---|---|
 | K1 | Аллокация общих проектов: вьюха распределяет часы/деньги по `allocation_rules`, в `v_project_cost` появляются `hours_from_general`, `total_hours`, `total_cost` | Крис | ⬜ | `check_status.py` → K1 ✅; сумма `total_hours` по проектам = сумма `hours_spent` | — |
-| L1 | API отсутствий: `POST /absences`, `GET /absences?employee_id=&month=`, тесты | Лиза | ⬜ | `check_status.py` → L1 ✅; в OpenAPI есть `/absences` | — |
+| L1 | API отсутствий: `POST /absences`, `GET /absences?employee_id=&month=`, тесты | Лиза | ✅ | `check_status.py` → L1 ✅; в OpenAPI есть `/absences` | `62403e0` 07.12 |
 
 ## Требования колледжа (индивидуальное задание)
 
