@@ -12,7 +12,7 @@ if (-not $OutputDir) {
 
 $repo = Split-Path -Parent $scriptDir
 $build = Join-Path $scriptDir 'build'
-$icon = Join-Path $scriptDir 'practice07.ico'
+$icon = Join-Path $scriptDir 'neuropulse.ico'
 
 if (-not (Test-Path $icon)) {
     & (Join-Path $scriptDir 'make_icon.ps1')
@@ -57,14 +57,18 @@ Get-ChildItem -Path $stage -Recurse -File -Include '*.pyc', '*.pyo' |
 $payloadZip = Join-Path $build 'payload.zip'
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $payloadZip -CompressionLevel Optimal
 
-foreach ($name in @('install.cmd', 'install.ps1', 'launch.ps1', 'practice07.ico')) {
+foreach ($name in @('install.cmd', 'install.ps1', 'launch.ps1', 'neuropulse.ico')) {
     Copy-Item -Path (Join-Path $scriptDir $name) -Destination (Join-Path $build $name) -Force
 }
 
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
-$target = Join-Path $OutputDir 'Practice07Setup.exe'
+$target = Join-Path $OutputDir 'NeuroPulseSetup.exe'
 if (Test-Path $target) {
     Remove-Item -Path $target -Force
+}
+$oldTarget = Join-Path $OutputDir 'Practice07Setup.exe'
+if (Test-Path $oldTarget) {
+    Remove-Item -Path $oldTarget -Force
 }
 
 $sed = @"
@@ -84,7 +88,7 @@ InstallPrompt=
 DisplayLicense=
 FinishMessage=
 TargetName=$target
-FriendlyName=Practice07
+FriendlyName=NeuroPulse
 AppLaunched=cmd.exe /c install.cmd
 PostInstallCmd=<None>
 AdminQuietInstCmd=
@@ -94,7 +98,7 @@ SourceFiles=SourceFiles
 FILE0="install.cmd"
 FILE1="install.ps1"
 FILE2="launch.ps1"
-FILE3="practice07.ico"
+FILE3="neuropulse.ico"
 FILE4="payload.zip"
 [SourceFiles]
 SourceFiles0=$build

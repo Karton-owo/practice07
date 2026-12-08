@@ -4,8 +4,8 @@
 
 ## Установка на Windows
 
-Готовый установщик — `installer/dist/Practice07Setup.exe`. Он раскладывает файлы
-в `%LOCALAPPDATA%\Programs\Practice07` и создаёт ярлык **Practice07** на рабочем
+Готовый установщик — `installer/dist/NeuroPulseSetup.exe`. Он раскладывает файлы
+в `%LOCALAPPDATA%\Programs\NeuroPulse` и создаёт ярлык **NeuroPulse** на рабочем
 столе и в меню «Пуск». По ярлыку запускается Docker, применяются миграции и
 открывается сайт `http://localhost:8080`.
 

@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$OutputPath = (Join-Path $PSScriptRoot 'practice07.ico')
+    [string]$OutputPath = (Join-Path $PSScriptRoot 'neuropulse.ico')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -35,7 +35,7 @@ $format = New-Object System.Drawing.StringFormat
 $format.Alignment = [System.Drawing.StringAlignment]::Center
 $format.LineAlignment = [System.Drawing.StringAlignment]::Center
 $textRect = New-Object System.Drawing.RectangleF(0, 0, $size, 155)
-$graphics.DrawString('P7', $font, [System.Drawing.Brushes]::White, $textRect, $format)
+$graphics.DrawString('NP', $font, [System.Drawing.Brushes]::White, $textRect, $format)
 
 $pngStream = New-Object System.IO.MemoryStream
 $bitmap.Save($pngStream, [System.Drawing.Imaging.ImageFormat]::Png)

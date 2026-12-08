@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 $installDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $installDir
 
-try { $Host.UI.RawUI.WindowTitle = 'Practice07' } catch { }
+try { $Host.UI.RawUI.WindowTitle = 'NeuroPulse' } catch { }
 
 # Одно и то же имя compose-проекта при любом каталоге установки:
 # контейнеры и том с данными не дублируются и переживают переустановку.
@@ -28,7 +28,7 @@ function Fail([string]$Text) {
     exit 1
 }
 
-Write-Host "Practice07 — расчёт стоимости проектов" -ForegroundColor White
+Write-Host "NeuroPulse — расчёт стоимости проектов" -ForegroundColor White
 
 Write-Step "Проверяю Docker"
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {

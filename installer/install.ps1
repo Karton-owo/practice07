@@ -1,6 +1,6 @@
 ﻿[CmdletBinding()]
 param(
-    [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\Practice07'),
+    [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\NeuroPulse'),
     [switch]$Silent,
     [switch]$NoLaunch,
     [switch]$NoShortcuts
@@ -27,7 +27,7 @@ $payloadZip = Join-Path $scriptDir 'payload.zip'
 $tempDir = $null
 
 if (Test-Path $payloadZip) {
-    $tempDir = Join-Path $env:TEMP ('Practice07_' + [guid]::NewGuid().ToString('N'))
+    $tempDir = Join-Path $env:TEMP ('NeuroPulse_' + [guid]::NewGuid().ToString('N'))
     Write-Step "Распаковываю файлы"
     Expand-Archive -Path $payloadZip -DestinationPath $tempDir -Force
     $source = $tempDir
@@ -69,7 +69,7 @@ foreach ($item in $items) {
     Copy-Item -Path $src -Destination $dst -Recurse -Force
 }
 
-foreach ($name in @('launch.ps1', 'practice07.ico')) {
+foreach ($name in @('launch.ps1', 'neuropulse.ico')) {
     $src = Join-Path $scriptDir $name
     if (Test-Path $src) {
         Copy-Item -Path $src -Destination (Join-Path $InstallDir $name) -Force
@@ -92,7 +92,7 @@ if ($tempDir -and (Test-Path $tempDir)) {
 if (-not $NoShortcuts) {
     Write-Step "Создаю ярлыки"
     $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $icon = Join-Path $InstallDir 'practice07.ico'
+    $icon = Join-Path $InstallDir 'neuropulse.ico'
     $launch = Join-Path $InstallDir 'launch.ps1'
     $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$launch`""
     $shell = New-Object -ComObject WScript.Shell
@@ -103,14 +103,24 @@ if (-not $NoShortcuts) {
         $shortcut.Arguments = $arguments
         $shortcut.WorkingDirectory = $InstallDir
         $shortcut.IconLocation = $icon
-        $shortcut.Description = 'Запуск сайта Practice07'
+        $shortcut.Description = 'Запуск сайта NeuroPulse'
         $shortcut.Save()
     }
 
     $desktop = [Environment]::GetFolderPath('Desktop')
     $startMenu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
-    New-Shortcut (Join-Path $desktop 'Practice07.lnk')
-    New-Shortcut (Join-Path $startMenu 'Practice07.lnk')
+    New-Shortcut (Join-Path $desktop 'NeuroPulse.lnk')
+    New-Shortcut (Join-Path $startMenu 'NeuroPulse.lnk')
+
+    # Убираем ярлыки старого имени, чтобы не было двух кнопок.
+    foreach ($oldShortcut in @(
+        (Join-Path $desktop 'Practice07.lnk'),
+        (Join-Path $startMenu 'Practice07.lnk')
+    )) {
+        if (Test-Path $oldShortcut) {
+            Remove-Item -Path $oldShortcut -Force
+        }
+    }
 }
 
 Write-Step "Проверяю Docker"
@@ -135,7 +145,7 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
 
 Write-Host ""
 Write-Host "Готово." -ForegroundColor Green
-Write-Host "Ярлык Practice07 создан на рабочем столе и в меню «Пуск»." -ForegroundColor Green
+Write-Host "Ярлык NeuroPulse создан на рабочем столе и в меню «Пуск»." -ForegroundColor Green
 Write-Host "Первый запуск может занять несколько минут: собирается образ и создаётся база." -ForegroundColor Gray
 
 if (-not $Silent -and -not $NoLaunch) {
