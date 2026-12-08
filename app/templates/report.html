@@ -2,188 +2,50 @@
 
 {% block content %}
 <div class="container mt-5">
-    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
-        <div>
-            <h2 class="mb-1">Стоимость проектов</h2>
-            <p class="text-muted mb-0">
-                Общие проекты показаны группами: строка-пул и под ней проекты-цели
-                с весами. «Собственные часы» — списания прямо на проект,
-                «Часы из общих» — доля по правилам аллокации. Итого = собственные + из общих.
-            </p>
-        </div>
-        <a href="/allocation" class="btn btn-outline-primary">Настроить аллокацию</a>
-    </div>
-
-    {% set has_general_without_rules = plain | selectattr('is_general') | list %}
-    {% if has_general_without_rules %}
-    <div class="alert alert-warning mt-4 mb-0">
-        Есть общие проекты без корректных правил: их часы пока не распределяются.
-        <a href="/allocation" class="alert-link">Настроить веса</a>.
-    </div>
-    {% endif %}
-
-    {% for group in groups %}
-    {% set head = group.head %}
-    <div class="card mt-4 shadow-sm">
-        <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
-            <div>
-                <span class="fw-semibold">{{ head.project_name }}</span>
-                <span class="badge bg-secondary ms-1">общий</span>
-                <span class="text-muted small ms-2">
-                    пул распределяется на {{ head.target_count }}
-                    {{ 'проект' if head.target_count == 1 else 'проекта' if head.target_count < 5 else 'проектов' }}
-                </span>
-                {% if head.hours_without_rate and head.hours_without_rate > 0 %}
-                <span class="badge bg-warning text-dark ms-1"
-                      title="Часы сотрудников без ставки: стоимость по ним не посчитана">
-                    без ставки: {{ head.hours_without_rate|round(2) }} ч
-                </span>
-                {% endif %}
-            </div>
-            <a href="/allocation?general_id={{ head.project_id }}"
-               class="btn btn-sm btn-outline-secondary">Правила и веса</a>
-        </div>
-        <div class="table-responsive">
-            <table class="table table-sm align-middle mb-0">
-                <thead class="table-light">
-                    <tr>
-                        <th>Проект</th>
-                        <th class="text-end">Вес</th>
-                        <th class="text-end">Собственные часы</th>
-                        <th class="text-end">Часы из общих</th>
-                        <th class="text-end">Итого часов</th>
-                        <th class="text-end">Итого стоимость</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <tr class="table-secondary fw-semibold">
-                        <td>
-                            {{ head.project_name }}
-                            <span class="badge bg-dark ms-1">пул</span>
-                            <div class="small fw-normal text-muted">
-                                часы пула целиком уходят в проекты-цели
-                            </div>
-                        </td>
-                        <td class="text-end text-muted">—</td>
-                        <td class="text-end">{{ head.own_hours|round(2) }}</td>
-                        <td class="text-end text-muted">
-                            <span title="Сумма распределения по правилам">
-                                → {{ head.group_hours|round(2) }}
-                            </span>
-                        </td>
-                        <td class="text-end">{{ head.total_hours|round(2) }}</td>
-                        <td class="text-end">
-                            {% if head.total_cost is not none %}
-                                {{ head.total_cost|round(2) }} ₽
-                            {% else %}
-                                <span class="text-muted" title="Нет ставки у части сотрудников">—</span>
-                            {% endif %}
-                        </td>
-                    </tr>
-
-                    {% for row in group.targets %}
-                    <tr>
-                        <td class="ps-4">
-                            <span class="text-muted me-1">↳</span>
-                            {{ row.project_name }}
-                            <span class="badge bg-info text-dark ms-1">цель</span>
-                            {% if row.hours_without_rate and row.hours_without_rate > 0 %}
-                            <span class="badge bg-warning text-dark ms-1"
-                                  title="Часы сотрудников без ставки: стоимость по ним не посчитана">
-                                без ставки: {{ row.hours_without_rate|round(2) }} ч
-                            </span>
-                            {% endif %}
-                            {% if row.pair_hours %}
-                            <div class="small text-muted">
-                                из «{{ head.project_name }}»:
-                                {{ row.pair_hours|round(2) }} ч
-                                {% if row.pair_cost is not none %}· {{ row.pair_cost|round(2) }} ₽{% endif %}
-                            </div>
-                            {% endif %}
-                        </td>
-                        <td class="text-end">
-                            {{ (row.weight_coefficient * 100)|round(1) }}%
-                        </td>
-                        <td class="text-end">{{ row.own_hours|round(2) }}</td>
-                        <td class="text-end">{{ row.hours_from_general|round(2) }}</td>
-                        <td class="text-end fw-semibold">{{ row.total_hours|round(2) }}</td>
-                        <td class="text-end">
-                            {% if row.total_cost is not none %}
-                                {{ row.total_cost|round(2) }} ₽
-                            {% else %}
-                                <span class="text-muted" title="Нет ставки у части сотрудников">—</span>
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-                <tfoot class="table-light">
-                    <tr class="small text-muted">
-                        <td colspan="6">
-                            Часы пула: {{ head.own_hours|round(2) }} ч, распределено:
-                            {{ head.group_hours|round(2) }} ч. Итоги в строках целей
-                            считаются по проекту целиком (включая его собственные часы).
-                        </td>
-                    </tr>
-                </tfoot>
-            </table>
-        </div>
-    </div>
-    {% endfor %}
-
-    <h4 class="mt-5">Остальные проекты</h4>
-    <p class="text-muted small">
-        Проекты вне групп. Если цель получает долю из нескольких общих проектов,
-        она показана в каждой такой группе; итоги в её строке — по проекту целиком.
+    <h2>Стоимость проектов</h2>
+    <p class="text-muted">
+        «Собственные часы» — списания прямо на проект, «Часы из общих» — доля по
+        правилам аллокации. Итого = собственные + из общих. Стоимость считается
+        по ставке, действовавшей на дату списания.
     </p>
-    <div class="table-responsive">
-        <table class="table table-striped mt-3 align-middle">
-            <thead>
-                <tr>
-                    <th>Проект</th>
-                    <th class="text-end">Собственные часы</th>
-                    <th class="text-end">Часы из общих</th>
-                    <th class="text-end">Итого часов</th>
-                    <th class="text-end">Итого стоимость</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for row in plain %}
-                <tr>
-                    <td>
-                        {{ row.project_name }}
-                        {% if row.is_general %}
-                            <span class="badge bg-secondary ms-1">общий</span>
-                            {% if row.allocation_status != 'ok' %}
-                            <span class="badge bg-warning text-dark ms-1"
-                                  title="Сумма весов должна быть ровно 1">
-                                аллокация не настроена
-                            </span>
-                            {% endif %}
-                        {% endif %}
-                        {% if row.hours_without_rate and row.hours_without_rate > 0 %}
-                        <span class="badge bg-warning text-dark ms-1"
-                              title="Часы сотрудников без ставки: стоимость по ним не посчитана">
-                            без ставки: {{ row.hours_without_rate|round(2) }} ч</span>
-                        {% endif %}
-                    </td>
-                    <td class="text-end">{{ row.own_hours|round(2) }}</td>
-                    <td class="text-end">{{ row.hours_from_general|round(2) }}</td>
-                    <td class="text-end fw-semibold">{{ row.total_hours|round(2) }}</td>
-                    <td class="text-end">
-                        {% if row.total_cost is not none %}
-                            {{ row.total_cost|round(2) }} ₽
-                        {% else %}
-                            <span class="text-muted" title="Нет ставки у части сотрудников">—</span>
-                        {% endif %}
-                    </td>
-                </tr>
-                {% else %}
-                <tr><td colspan="5" class="text-center">Нет данных</td></tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
+
+    <table class="table table-striped mt-4 align-middle">
+        <thead>
+            <tr>
+                <th>Проект</th>
+                <th class="text-end">Собственные часы</th>
+                <th class="text-end">Часы из общих</th>
+                <th class="text-end">Итого часов</th>
+                <th class="text-end">Итого стоимость</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in data %}
+            <tr>
+                <td>
+                    {{ row.project_name }}
+                    {% if row.is_general %}<span class="badge bg-secondary ms-1">общий</span>{% endif %}
+                    {% if row.hours_without_rate and row.hours_without_rate > 0 %}
+                    <span class="badge bg-warning text-dark ms-1"
+                          title="Часы сотрудников без ставки: стоимость по ним не посчитана">без ставки: {{ row.hours_without_rate|round(2) }} ч</span>
+                    {% endif %}
+                </td>
+                <td class="text-end">{{ row.own_hours|round(2) }}</td>
+                <td class="text-end">{{ row.hours_from_general|round(2) }}</td>
+                <td class="text-end fw-semibold">{{ row.total_hours|round(2) }}</td>
+                <td class="text-end">
+                    {% if row.total_cost is not none %}
+                        {{ row.total_cost|round(2) }} ₽
+                    {% else %}
+                        <span class="text-muted" title="Нет ставки у части сотрудников">—</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" class="text-center">Нет данных</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
 
     <a href="/" class="btn btn-secondary mt-3">Назад к загрузке</a>
 </div>

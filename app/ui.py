@@ -9,25 +9,19 @@ command: в compose, помнишь?).
     /            - форма загрузки файла (POST -> импорт)
     /report/cost - таблица "Траты по проектам" (часы; деньги - после ставок)
     /report/util - утилизация (появится на днях 8-10)
-    /allocation  - настройка общих проектов, целей и весов (ТЗ 2.4)
 
 JSON-API (сотрудники и т.д.) остаётся в app.main - для программ; страницы - для Марии.
 """
 import os
 import shutil
 import tempfile
-from decimal import Decimal, InvalidOperation
 
-from fastapi import APIRouter, Form, HTTPException, Request, UploadFile, File
-from fastapi.responses import RedirectResponse
+from fastapi import APIRouter, Form, Request, UploadFile, File
 from fastapi.templating import Jinja2Templates
-from pydantic import ValidationError
 from sqlalchemy import text
 
 from app import cloud_export
-from app import models
 from app import seed as employee_seed
-from app.allocation_api import replace_rules
 from app.database import SessionLocal
 from app.importer import (
     COLUMN_MAP,
@@ -37,7 +31,6 @@ from app.importer import (
     run_import,
 )
 from app.reset_data import reset_business_data
-from app.schemas import AllocationRuleIn, AllocationRulesSet
 
 router = APIRouter()
 templates = Jinja2Templates(directory="app/templates")
@@ -235,204 +228,18 @@ def upload_cloud(
     return templates.TemplateResponse("index.html", context)
 
 
-def _allocation_context(
-    general_id: int | None = None,
-    error: str | None = None,
-) -> dict:
-    """Данные для страницы настройки аллокации (тонкий слой над SQL)."""
-    db = SessionLocal()
-    try:
-        projects = db.execute(text("""
-            SELECT p.id, p.name,
-                   COALESCE(p.is_general, false) AS is_general,
-                   COALESCE(s.status, 'not_general') AS status,
-                   COALESCE(s.rule_count, 0) AS rule_count,
-                   COALESCE(s.weight_sum, 0) AS weight_sum
-            FROM projects p
-            LEFT JOIN v_allocation_status s ON s.project_id = p.id
-            ORDER BY p.name
-        """)).fetchall()
-
-        generals = [p for p in projects if p.is_general]
-        selected = None
-        rules = []
-        if general_id is not None:
-            selected = next((p for p in projects if p.id == general_id), None)
-            if selected is not None and selected.is_general:
-                rules = db.execute(text("""
-                    SELECT r.id, r.target_project_id, r.weight_coefficient,
-                           tp.name AS target_name
-                    FROM allocation_rules r
-                    JOIN projects tp ON tp.id = r.target_project_id
-                    WHERE r.general_project_id = :gid
-                    ORDER BY tp.name
-                """), {"gid": general_id}).fetchall()
-
-        return {
-            "projects": projects,
-            "generals": generals,
-            "selected": selected,
-            "rules": rules,
-            "error": error,
-        }
-    finally:
-        db.close()
-
-
-@router.get("/allocation")
-def allocation_page(request: Request, general_id: int | None = None):
-    context = _allocation_context(general_id)
-    context["request"] = request
-    return templates.TemplateResponse("allocation.html", context)
-
-
-@router.post("/allocation/general")
-def allocation_mark_general(project_id: int = Form(...)):
-    db = SessionLocal()
-    try:
-        project = db.get(models.Project, project_id)
-        if project is None:
-            return RedirectResponse("/allocation", status_code=303)
-
-        project.is_general = True
-        db.commit()
-        return RedirectResponse(
-            f"/allocation?general_id={project_id}", status_code=303
-        )
-    finally:
-        db.close()
-
-
-@router.post("/allocation/{general_id}/unset")
-def allocation_unset_general(general_id: int):
-    db = SessionLocal()
-    try:
-        project = db.get(models.Project, general_id)
-        if project is not None:
-            # Сначала правила, потом флаг: триггер суммы весов допускает
-            # пустой набор (0 правил), поэтому удаление всего набора безопасно.
-            db.query(models.AllocationRule).filter(
-                models.AllocationRule.general_project_id == general_id
-            ).delete(synchronize_session=False)
-            project.is_general = False
-            db.commit()
-        return RedirectResponse("/allocation", status_code=303)
-    finally:
-        db.close()
-
-
-@router.post("/allocation/{general_id}/rules")
-async def allocation_save_rules(general_id: int, request: Request):
-    form = await request.form()
-    target_ids = [
-        str(value).strip()
-        for value in form.getlist("target_id")
-        if str(value).strip()
-    ]
-    weights_raw = [
-        str(value).strip().replace(",", ".")
-        for value in form.getlist("weight")
-        if str(value).strip()
-    ]
-
-    error = None
-    if not target_ids:
-        error = "Добавьте хотя бы один целевой проект."
-    elif len(target_ids) != len(weights_raw):
-        error = "Количество целей и весов не совпадает."
-    else:
-        try:
-            rules = [
-                AllocationRuleIn(
-                    target_project_id=int(target_id),
-                    weight_coefficient=Decimal(weight_raw),
-                )
-                for target_id, weight_raw in zip(target_ids, weights_raw)
-            ]
-            # Триггер БД тоже проверит сумму, но пользователю нужна
-            # понятная ошибка до похода в базу.
-            total = sum(
-                (rule.weight_coefficient for rule in rules), Decimal("0")
-            )
-            if total != Decimal("1"):
-                raise ValueError(f"Сумма весов = {total}, нужна ровно 1.")
-
-            db = SessionLocal()
-            try:
-                replace_rules(
-                    AllocationRulesSet(
-                        general_project_id=general_id,
-                        rules=rules,
-                    ),
-                    db=db,
-                )
-            finally:
-                db.close()
-            return RedirectResponse(
-                f"/allocation?general_id={general_id}", status_code=303
-            )
-        except HTTPException as exc:
-            error = str(exc.detail)
-        except ValidationError as exc:
-            error = "Проверьте цели и веса: " + "; ".join(
-                f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}"
-                for item in exc.errors()
-            )
-        except (InvalidOperation, ValueError) as exc:
-            error = str(exc)
-
-    context = _allocation_context(general_id, error)
-    context["request"] = request
-    return templates.TemplateResponse("allocation.html", context)
-
-
 @router.get("/report/cost")
 def report_cost(request: Request):
     db = SessionLocal()
     try:
-        # Дерево «общий -> цели» и суммы по группе считает SQL-вьюха.
-        # Здесь только раскладываем готовые строки на группы и обычные проекты.
-        rows = db.execute(text("""
-            SELECT * FROM v_project_cost_tree
-            ORDER BY
-                CASE WHEN sort_group IS NULL THEN 1 ELSE 0 END,
-                group_hours DESC NULLS LAST,
-                sort_group_name NULLS LAST,
-                CASE row_type
-                    WHEN 'general' THEN 0
-                    WHEN 'target' THEN 1
-                    ELSE 2
-                END,
-                project_name
-        """)).fetchall()
+        # Порядок по итоговым часам: стоимость бывает неполной (нет ставок),
+        # а часы заполнены всегда - таблица не прыгает при каждом импорте.
+        sql = text("SELECT * FROM v_project_cost ORDER BY total_hours DESC")
+        result = db.execute(sql).fetchall()
 
-        groups_by_id = {}
-        group_order = []
-        for row in rows:
-            if row.row_type == "general":
-                groups_by_id[row.project_id] = {"head": row, "targets": []}
-                group_order.append(row.project_id)
-
-        plain = []
-        for row in rows:
-            if row.row_type == "general":
-                continue
-            if row.row_type == "target" and row.general_project_id in groups_by_id:
-                groups_by_id[row.general_project_id]["targets"].append(row)
-            else:
-                plain.append(row)
-
-        groups = [groups_by_id[group_id] for group_id in group_order]
         return templates.TemplateResponse(
             "report.html",
-            {
-                "request": request,
-                "groups": groups,
-                "plain": plain,
-                # Плоский набор оставлен для отладки/экспорта и обратной
-                # совместимости с прошлым шаблоном.
-                "data": rows,
-            },
+            {"request": request, "data": result},
         )
     finally:
         db.close()
