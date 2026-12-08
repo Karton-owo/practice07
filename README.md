@@ -2,6 +2,27 @@
 
 Сервис расчёта стоимости проектов и утилизации сотрудников по выгрузкам Jira.
 
+## Быстрый старт (любой компьютер)
+
+Единственное требование — **Docker Desktop** (Windows/macOS) или Docker Engine
+с Compose v2 (Linux). Python, PostgreSQL, nginx, pandas и Excel на хосте не
+нужны: всё работает внутри контейнеров.
+
+```bash
+docker compose up -d --build
+```
+
+Откройте **http://localhost:8080**. При первом запуске база создаётся сама:
+сервис `app` перед стартом применяет миграции Alembic.
+
+- Остановить: `docker compose down`
+- Удалить данные и начать с нуля: `docker compose down -v`
+- Логи: `docker compose logs -f app`
+
+На Windows можно запустить `start.ps1`, на Linux/macOS — `sh start.sh`.
+Если порты 8080/8000/5433 заняты, скопируйте `.env.example` в `.env` и
+поменяйте `NGINX_PORT` / `APP_PORT` / `DB_PORT`.
+
 ## База данных: PostgreSQL
 
 ### Целостность обеспечивается на уровне БД, а не приложения
@@ -45,9 +66,12 @@
 
 ```
 docker compose down -v
-docker compose up -d
-docker compose exec app alembic upgrade head
+docker compose up -d --build
 ```
+
+Миграции применяются автоматически при старте `app`; отдельный
+`docker compose exec app alembic upgrade head` больше не нужен (команда
+остаётся для ручного запуска).
 
 ### Бэкап и восстановление
 
@@ -70,6 +94,24 @@ docker compose exec db createdb -U app jira_analytics_restore
 docker compose run --rm --entrypoint pg_restore backup \
   -d jira_analytics_restore --no-owner /backups/jira_analytics_YYYYMMDD_HHMMSS.dump
 docker compose exec db psql -U app -d jira_analytics_restore -c "SELECT count(*) FROM fact_hours;"
+```
+
+### Перенос данных на другой компьютер
+
+Код и схема переносятся вместе с репозиторием, а данные живут в томе `pgdata`
+и автоматически не переезжают. Два способа:
+
+1. **Через веб-форму** — на новом компьютере открыть сайт и загрузить XLSX
+   (сотрудники и проекты создадутся из файла).
+2. **Через дамп** — скопировать файл из `./backups` на новый компьютер и
+   восстановить его контейнерным `pg_restore` (PostgreSQL на хосте не нужен):
+
+```
+docker compose stop app nginx
+docker compose cp backups/jira_analytics_YYYYMMDD_HHMMSS.dump db:/tmp/restore.dump
+docker compose exec db pg_restore -U app -d jira_analytics --clean --if-exists --no-owner /tmp/restore.dump
+docker compose exec db rm /tmp/restore.dump
+docker compose start app nginx
 ```
 
 ## Импорт данных
@@ -95,8 +137,9 @@ docker compose exec db psql -U app -d jira_analytics_restore -c "SELECT count(*)
 
 Наружу смотрит только nginx, приложение — во внутренней сети compose:
 
-- `http://localhost:8080` — точка входа для пользователей (форма, отчёты, API);
-- `http://localhost:8000` — приложение напрямую, оставлено для отладки.
+- `http://localhost:8080` (или `NGINX_PORT` из `.env`) — точка входа для
+  пользователей (форма, отчёты, API);
+- `http://localhost:8000` (или `APP_PORT`) — приложение напрямую, для отладки.
 
 Конфиг — `deploy/nginx.conf`: `client_max_body_size 25m` (выгрузки Jira) и
 таймауты 300 с (импорт 2–3 тыс. строк дольше дефолтных 60 с). Проверка:
