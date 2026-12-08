@@ -2,51 +2,326 @@
 
 {% block content %}
 <div class="container mt-5">
-    <h2>Стоимость проектов</h2>
-    <p class="text-muted">
-        «Собственные часы» — списания прямо на проект, «Часы из общих» — доля по
-        правилам аллокации. Итого = собственные + из общих. Стоимость считается
-        по ставке, действовавшей на дату списания.
-    </p>
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+        <div>
+            <h2 class="mb-1">Стоимость проектов</h2>
+            <p class="text-muted mb-0">
+                «Собственные часы» — списания прямо на проект, «Часы из общих» — доля
+                по правилам аллокации. Итого = собственные + из общих. Стоимость
+                считается по ставке, действовавшей на дату списания.
+                Нажмите «↗ N проектов» у общего проекта или часы в колонке
+                «Часы из общих», чтобы открыть детали распределения.
+            </p>
+        </div>
+        <a href="/allocation" class="btn btn-outline-primary">Настроить аллокацию</a>
+    </div>
 
-    <table class="table table-striped mt-4 align-middle">
-        <thead>
-            <tr>
-                <th>Проект</th>
-                <th class="text-end">Собственные часы</th>
-                <th class="text-end">Часы из общих</th>
-                <th class="text-end">Итого часов</th>
-                <th class="text-end">Итого стоимость</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for row in data %}
-            <tr>
-                <td>
-                    {{ row.project_name }}
-                    {% if row.is_general %}<span class="badge bg-secondary ms-1">общий</span>{% endif %}
-                    {% if row.hours_without_rate and row.hours_without_rate > 0 %}
-                    <span class="badge bg-warning text-dark ms-1"
-                          title="Часы сотрудников без ставки: стоимость по ним не посчитана">без ставки: {{ row.hours_without_rate|round(2) }} ч</span>
-                    {% endif %}
-                </td>
-                <td class="text-end">{{ row.own_hours|round(2) }}</td>
-                <td class="text-end">{{ row.hours_from_general|round(2) }}</td>
-                <td class="text-end fw-semibold">{{ row.total_hours|round(2) }}</td>
-                <td class="text-end">
-                    {% if row.total_cost is not none %}
-                        {{ row.total_cost|round(2) }} ₽
-                    {% else %}
-                        <span class="text-muted" title="Нет ставки у части сотрудников">—</span>
-                    {% endif %}
-                </td>
-            </tr>
-            {% else %}
-            <tr><td colspan="5" class="text-center">Нет данных</td></tr>
-            {% endfor %}
-        </tbody>
-    </table>
+    <div class="table-responsive">
+        <table class="table table-striped mt-4 align-middle">
+            <thead>
+                <tr>
+                    <th>Проект</th>
+                    <th class="text-end">Собственные часы</th>
+                    <th class="text-end">Часы из общих</th>
+                    <th class="text-end">Итого часов</th>
+                    <th class="text-end">Итого стоимость</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in data %}
+                <tr>
+                    <td>
+                        {{ row.project_name }}
+                        {% if row.is_general %}<span class="badge bg-secondary ms-1">общий</span>{% endif %}
+                        {% if row.is_pool and row.target_count and row.target_count > 0 %}
+                        <button type="button"
+                                class="badge bg-primary border-0 ms-1 align-baseline"
+                                data-open-general="{{ row.project_id }}"
+                                title="Показать распределение по целевым проектам">
+                            ↗ {{ row.target_count }}
+                            {{ 'проект' if row.target_count == 1 else 'проекта' if row.target_count < 5 else 'проектов' }}
+                        </button>
+                        {% endif %}
+                        {% if row.is_general and row.allocation_status != 'ok' %}
+                        <span class="badge bg-warning text-dark ms-1"
+                              title="Сумма весов должна быть ровно 1">
+                            аллокация не настроена
+                        </span>
+                        {% endif %}
+                        {% if row.hours_without_rate and row.hours_without_rate > 0 %}
+                        <span class="badge bg-warning text-dark ms-1"
+                              title="Часы сотрудников без ставки: стоимость по ним не посчитана">
+                            без ставки: {{ row.hours_without_rate|round(2) }} ч
+                        </span>
+                        {% endif %}
+                    </td>
+                    <td class="text-end">{{ row.own_hours|round(2) }}</td>
+                    <td class="text-end">
+                        {% if row.project_id in allocation.targets and row.hours_from_general and row.hours_from_general > 0 %}
+                        <button type="button"
+                                class="btn btn-link p-0 align-baseline text-decoration-none"
+                                data-open-target="{{ row.project_id }}"
+                                title="Показать, из каких общих проектов пришла доля">
+                            {{ row.hours_from_general|round(2) }}
+                            <span class="text-primary">↗</span>
+                        </button>
+                        {% else %}
+                        {{ row.hours_from_general|round(2) }}
+                        {% endif %}
+                    </td>
+                    <td class="text-end fw-semibold">{{ row.total_hours|round(2) }}</td>
+                    <td class="text-end">
+                        {% if row.total_cost is not none %}
+                            {{ row.total_cost|round(2) }} ₽
+                        {% else %}
+                            <span class="text-muted" title="Нет ставки у части сотрудников">—</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="5" class="text-center">Нет данных</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
 
     <a href="/" class="btn btn-secondary mt-3">Назад к загрузке</a>
 </div>
+
+<!-- Боковая панель: не перекрывает таблицу целиком и не ломает сортировку. -->
+<div class="offcanvas offcanvas-end" tabindex="-1" id="allocationDrawer"
+     aria-labelledby="allocationDrawerLabel" style="width: min(520px, 92vw);">
+    <div class="offcanvas-header">
+        <h5 class="offcanvas-title" id="allocationDrawerLabel">Детали аллокации</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="offcanvas"
+                aria-label="Закрыть"></button>
+    </div>
+    <div class="offcanvas-body" id="allocationDrawerBody">
+        <div class="text-muted">Выберите общий проект или долю из общих.</div>
+    </div>
+</div>
+
+<script type="application/json" id="allocation-data">{{ allocation_json|safe }}</script>
+<script>
+(function () {
+    const dataEl = document.getElementById("allocation-data");
+    const drawerEl = document.getElementById("allocationDrawer");
+    const titleEl = document.getElementById("allocationDrawerLabel");
+    const bodyEl = document.getElementById("allocationDrawerBody");
+    if (!dataEl || !drawerEl || !titleEl || !bodyEl) {
+        return;
+    }
+
+    const data = JSON.parse(dataEl.textContent || "{}");
+    const palette = ["#0d6efd", "#198754", "#fd7e14", "#6f42c1",
+                     "#dc3545", "#20c997", "#ffc107", "#0dcaf0"];
+    const numberFormat = new Intl.NumberFormat("ru-RU", {
+        maximumFractionDigits: 2
+    });
+
+    function esc(value) {
+        return String(value == null ? "" : value)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#039;");
+    }
+
+    function fmt(value) {
+        return numberFormat.format(Number(value) || 0);
+    }
+
+    function money(value) {
+        return fmt(value) + " ₽";
+    }
+
+    function pct(value) {
+        return (Number(value) * 100).toFixed(1).replace(".", ",") + "%";
+    }
+
+    function bar(items, mode) {
+        const total = items.reduce(function (sum, item) {
+            return sum + (mode === "weight" ? Number(item.weight) || 0
+                                            : Number(item.hours) || 0);
+        }, 0);
+        if (total <= 0) {
+            return '<div class="text-muted small">Пока нет данных для диаграммы.</div>';
+        }
+        const segments = items.map(function (item, index) {
+            const value = mode === "weight" ? Number(item.weight) || 0
+                                            : Number(item.hours) || 0;
+            if (value <= 0) {
+                return "";
+            }
+            const width = value / total * 100;
+            return '<div class="progress-bar" role="progressbar" ' +
+                'style="width:' + width + '%;background:' +
+                palette[index % palette.length] + '" ' +
+                'title="' + esc(item.name) + ' — ' + fmt(item.hours) + ' ч"></div>';
+        }).join("");
+        return '<div class="progress" style="height:14px">' + segments + '</div>';
+    }
+
+    function dot(index) {
+        return '<span class="d-inline-block rounded-circle me-1" ' +
+            'style="width:9px;height:9px;background:' +
+            palette[index % palette.length] + '"></span>';
+    }
+
+    function showGeneral(id) {
+        const general = data.generals && data.generals[id];
+        if (!general) {
+            return;
+        }
+        titleEl.textContent = "Распределение: " + general.name;
+        const rows = general.targets.map(function (target, index) {
+            return "<tr>" +
+                "<td>" + dot(index) + esc(target.name) +
+                    '<div class="small text-muted">всего по цели: ' +
+                    fmt(target.total_hours) + " ч</div></td>" +
+                '<td class="text-end">' + pct(target.weight) + "</td>" +
+                '<td class="text-end">' + fmt(target.hours) + "</td>" +
+                '<td class="text-end">' + money(target.cost) + "</td>" +
+                "</tr>";
+        }).join("");
+
+        bodyEl.innerHTML =
+            '<div class="mb-3">' +
+                '<div class="small text-muted">Общий проект (пул)</div>' +
+                '<div class="fs-5 fw-semibold">' + esc(general.name) + "</div>" +
+            "</div>" +
+            '<div class="row g-2 mb-3">' +
+                '<div class="col-6"><div class="border rounded p-2">' +
+                    '<div class="small text-muted">Часы пула</div>' +
+                    '<div class="fw-semibold">' + fmt(general.group_hours) + " ч</div>" +
+                "</div></div>" +
+                '<div class="col-6"><div class="border rounded p-2">' +
+                    '<div class="small text-muted">Стоимость</div>' +
+                    '<div class="fw-semibold">' + money(general.group_cost) + "</div>" +
+                "</div></div>" +
+            "</div>" +
+            bar(general.targets, "weight") +
+            '<table class="table table-sm align-middle mt-3">' +
+                "<thead><tr>" +
+                    "<th>Цель</th>" +
+                    '<th class="text-end">Вес</th>' +
+                    '<th class="text-end">Часы</th>' +
+                    '<th class="text-end">Стоимость</th>' +
+                "</tr></thead>" +
+                "<tbody>" + rows + "</tbody>" +
+                '<tfoot><tr class="fw-semibold">' +
+                    "<td>Итого распределено</td>" +
+                    '<td class="text-end">100,0%</td>' +
+                    '<td class="text-end">' + fmt(general.group_hours) + "</td>" +
+                    '<td class="text-end">' + money(general.group_cost) + "</td>" +
+                "</tr></tfoot>" +
+            "</table>" +
+            (general.group_hours_without_rate > 0
+                ? '<div class="alert alert-warning py-2 small">Без ставки: ' +
+                  fmt(general.group_hours_without_rate) +
+                  " ч — стоимость по этим часам не посчитана.</div>"
+                : "") +
+            '<a href="/allocation?general_id=' + encodeURIComponent(general.id) +
+                '" class="btn btn-sm btn-outline-secondary">Изменить веса</a>';
+        bootstrap.Offcanvas.getOrCreateInstance(drawerEl).show();
+    }
+
+    function showTarget(id) {
+        const target = data.targets && data.targets[id];
+        if (!target) {
+            return;
+        }
+        titleEl.textContent = "Источники: " + target.name;
+        const composition = [{
+            name: "Собственные часы",
+            hours: target.own_hours,
+            weight: null,
+            own: true,
+        }].concat(target.sources.map(function (source) {
+            return {
+                name: source.name,
+                hours: source.hours,
+                weight: source.weight,
+                id: source.id,
+            };
+        }));
+
+        const rows = [
+            "<tr>" +
+                '<td class="text-muted">Собственные часы</td>' +
+                '<td class="text-end text-muted">—</td>' +
+                '<td class="text-end">' + fmt(target.own_hours) + "</td>" +
+                '<td class="text-end">' + money(target.own_cost) + "</td>" +
+            "</tr>",
+        ].concat(target.sources.map(function (source, index) {
+            return "<tr>" +
+                "<td>" + dot(index + 1) +
+                    '<button type="button" class="btn btn-link p-0 align-baseline" ' +
+                    'data-open-general="' + encodeURIComponent(source.id) + '">' +
+                    esc(source.name) + "</button></td>" +
+                '<td class="text-end">' + pct(source.weight) + "</td>" +
+                '<td class="text-end">' + fmt(source.hours) + "</td>" +
+                '<td class="text-end">' + money(source.cost) + "</td>" +
+            "</tr>";
+        })).join("");
+
+        bodyEl.innerHTML =
+            '<div class="mb-3">' +
+                '<div class="small text-muted">Целевой проект</div>' +
+                '<div class="fs-5 fw-semibold">' + esc(target.name) + "</div>" +
+            "</div>" +
+            '<div class="row g-2 mb-3">' +
+                '<div class="col-4"><div class="border rounded p-2">' +
+                    '<div class="small text-muted">Свои</div>' +
+                    '<div class="fw-semibold">' + fmt(target.own_hours) + " ч</div>" +
+                "</div></div>" +
+                '<div class="col-4"><div class="border rounded p-2">' +
+                    '<div class="small text-muted">Из общих</div>' +
+                    '<div class="fw-semibold">' + fmt(target.hours_from_general) + " ч</div>" +
+                "</div></div>" +
+                '<div class="col-4"><div class="border rounded p-2">' +
+                    '<div class="small text-muted">Итого</div>' +
+                    '<div class="fw-semibold">' + fmt(target.total_hours) + " ч</div>" +
+                "</div></div>" +
+            "</div>" +
+            bar(composition, "hours") +
+            '<table class="table table-sm align-middle mt-3">' +
+                "<thead><tr>" +
+                    "<th>Источник</th>" +
+                    '<th class="text-end">Вес</th>' +
+                    '<th class="text-end">Часы</th>' +
+                    '<th class="text-end">Стоимость</th>' +
+                "</tr></thead>" +
+                "<tbody>" + rows + "</tbody>" +
+                '<tfoot><tr class="fw-semibold">' +
+                    "<td>Итого по проекту</td>" +
+                    "<td></td>" +
+                    '<td class="text-end">' + fmt(target.total_hours) + "</td>" +
+                    '<td class="text-end">' + money(target.total_cost) + "</td>" +
+                "</tr></tfoot>" +
+            "</table>" +
+            (target.hours_without_rate > 0
+                ? '<div class="alert alert-warning py-2 small">Без ставки: ' +
+                  fmt(target.hours_without_rate) +
+                  " ч — стоимость по этим часам не посчитана.</div>"
+                : "");
+        bootstrap.Offcanvas.getOrCreateInstance(drawerEl).show();
+    }
+
+    document.addEventListener("click", function (event) {
+        const generalButton = event.target.closest("[data-open-general]");
+        if (generalButton) {
+            event.preventDefault();
+            showGeneral(generalButton.getAttribute("data-open-general"));
+            return;
+        }
+        const targetButton = event.target.closest("[data-open-target]");
+        if (targetButton) {
+            event.preventDefault();
+            showTarget(targetButton.getAttribute("data-open-target"));
+        }
+    });
+})();
+</script>
 {% endblock %}
