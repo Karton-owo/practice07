@@ -1,7 +1,11 @@
 FROM python:3.11-slim
 WORKDIR /app
-ENV PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple \
-    PIP_TRUSTED_HOST=pypi.tuna.tsinghua.edu.cn \
+# Официальный PyPI по умолчанию: установщик должен работать на любом
+# компьютере. При необходимости зеркало переопределяется при сборке:
+#   docker compose build --build-arg PIP_INDEX_URL=https://...
+ARG PIP_INDEX_URL=https://pypi.org/simple
+ENV PIP_INDEX_URL=${PIP_INDEX_URL} \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_TIMEOUT=60 \
     PIP_RETRIES=5 \
     PYTHONPATH=/app/app

@@ -1,0 +1,19 @@
+# В образ не нужны git-история, дампы, кэши и артефакты установщика.
+.git
+.github
+.env
+.pytest_cache
+**/__pycache__
+*.py[cod]
+.venv
+venv
+backups
+installer/build
+installer/dist
+*.xlsx
+*.xls
+*.csv
+data
+.idea
+.vscode
+Thumbs.db
