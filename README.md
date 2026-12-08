@@ -2,6 +2,26 @@
 
 Сервис расчёта стоимости проектов и утилизации сотрудников по выгрузкам Jira.
 
+## Установка на Windows
+
+Готовый установщик — `installer/dist/Practice07Setup.exe`. Он раскладывает файлы
+в `%LOCALAPPDATA%\Programs\Practice07` и создаёт ярлык **Practice07** на рабочем
+столе и в меню «Пуск». По ярлыку запускается Docker, применяются миграции и
+открывается сайт `http://localhost:8080`.
+
+На компьютере должен быть установлен **Docker Desktop**; Python, PostgreSQL,
+Excel и pgAdmin не нужны. Первый запуск требует интернета: Docker скачивает
+образы и зависимости. База хранится в томе `practice07_pgdata` и переживает
+переустановку.
+
+Пересобрать установщик после изменений:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\installer\build_setup.ps1
+```
+
+Подробности — `installer/README.md`.
+
 ## База данных: PostgreSQL
 
 ### Целостность обеспечивается на уровне БД, а не приложения
