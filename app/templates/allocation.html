@@ -6,9 +6,10 @@
         <div>
             <h2 class="mb-1">Аллокация общих проектов</h2>
             <p class="text-muted mb-0">
-                Общий проект — это пул часов. Его факты распределяются на целевые
-                проекты по весам; сумма весов по одному общему проекту должна быть
-                ровно 1. Например, 0,6 и 0,4.
+                Общий проект — это пул часов и стоимости. Он распределяется на
+                целевые проекты по весам, которые считаются автоматически из
+                собственных часов целей: чем больше у цели своих часов, тем
+                больше доля общего проекта.
             </p>
         </div>
         <a href="/report/cost" class="btn btn-outline-secondary">К отчёту стоимости</a>
@@ -100,7 +101,9 @@
                           id="rules-form">
                         <div class="row g-2 mb-2 small text-muted">
                             <div class="col-7">Целевой проект</div>
-                            <div class="col-5">Вес (доля от 0 до 1)</div>
+                            <div class="col-2 text-end">Свои часы</div>
+                            <div class="col-2 text-end">Вес</div>
+                            <div class="col-1"></div>
                         </div>
 
                         <div id="rule-rows">
@@ -119,10 +122,11 @@
                                         {% endfor %}
                                     </select>
                                 </div>
-                                <div class="col-4">
-                                    <input type="number" name="weight" class="form-control"
-                                           min="0.0001" max="1" step="0.0001" required
-                                           value="{{ rule.weight_coefficient }}">
+                                <div class="col-2 text-end small text-muted">
+                                    {{ rule.target_own_hours|round(2) }}
+                                </div>
+                                <div class="col-2 text-end fw-semibold">
+                                    {{ (rule.weight_coefficient * 100)|round(1) }}%
                                 </div>
                                 <div class="col-1 text-end">
                                     <button type="button" class="btn btn-sm btn-outline-danger remove-row"
@@ -143,11 +147,8 @@
                                         {% endfor %}
                                     </select>
                                 </div>
-                                <div class="col-4">
-                                    <input type="number" name="weight" class="form-control"
-                                           min="0.0001" max="1" step="0.0001" required
-                                           placeholder="0.5">
-                                </div>
+                                <div class="col-2 text-end small text-muted">—</div>
+                                <div class="col-2 text-end text-muted">авто</div>
                                 <div class="col-1 text-end">
                                     <button type="button" class="btn btn-sm btn-outline-danger remove-row"
                                             title="Убрать цель">×</button>
@@ -163,8 +164,10 @@
                             <button type="submit" class="btn btn-primary">Сохранить правила</button>
                         </div>
                         <div class="form-text mt-2">
-                            Сумма весов всех целей должна быть ровно 1. Если целей две,
-                            подойдут 0,6 и 0,4. Равные доли — 0,5 и 0,5.
+                            Вес цели = её собственные часы / сумма собственных часов
+                            всех целей группы. Если у всех целей пока 0 часов —
+                            доли равные. Веса пересчитываются по актуальным данным
+                            и не вводятся вручную.
                         </div>
                     </form>
                 </div>
@@ -182,11 +185,8 @@
                             {% endfor %}
                         </select>
                     </div>
-                    <div class="col-4">
-                        <input type="number" name="weight" class="form-control"
-                               min="0.0001" max="1" step="0.0001" required
-                               placeholder="0.5">
-                    </div>
+                    <div class="col-2 text-end small text-muted">—</div>
+                    <div class="col-2 text-end text-muted">авто</div>
                     <div class="col-1 text-end">
                         <button type="button" class="btn btn-sm btn-outline-danger remove-row"
                                 title="Убрать цель">×</button>

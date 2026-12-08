@@ -261,10 +261,16 @@ def _allocation_context(
             selected = next((p for p in projects if p.id == general_id), None)
             if selected is not None and selected.is_general:
                 rules = db.execute(text("""
-                    SELECT r.id, r.target_project_id, r.weight_coefficient,
+                    SELECT r.id, r.target_project_id,
+                           COALESCE(w.weight_coefficient, 0) AS weight_coefficient,
+                           COALESCE(w.target_own_hours, 0) AS target_own_hours,
+                           COALESCE(w.group_own_hours, 0) AS group_own_hours,
                            tp.name AS target_name
                     FROM allocation_rules r
                     JOIN projects tp ON tp.id = r.target_project_id
+                    LEFT JOIN v_allocation_weights w
+                      ON w.general_project_id = r.general_project_id
+                     AND w.target_project_id = r.target_project_id
                     WHERE r.general_project_id = :gid
                     ORDER BY tp.name
                 """), {"gid": general_id}).fetchall()
@@ -330,33 +336,18 @@ async def allocation_save_rules(general_id: int, request: Request):
         for value in form.getlist("target_id")
         if str(value).strip()
     ]
-    weights_raw = [
-        str(value).strip().replace(",", ".")
-        for value in form.getlist("weight")
-        if str(value).strip()
-    ]
 
     error = None
     if not target_ids:
         error = "Добавьте хотя бы один целевой проект."
-    elif len(target_ids) != len(weights_raw):
-        error = "Количество целей и весов не совпадает."
     else:
         try:
+            # Вес не вводится руками: replace_rules посчитает его из
+            # собственных часов целей (см. 0012).
             rules = [
-                AllocationRuleIn(
-                    target_project_id=int(target_id),
-                    weight_coefficient=Decimal(weight_raw),
-                )
-                for target_id, weight_raw in zip(target_ids, weights_raw)
+                AllocationRuleIn(target_project_id=int(target_id))
+                for target_id in target_ids
             ]
-            # Триггер БД тоже проверит сумму, но пользователю нужна
-            # понятная ошибка до похода в базу.
-            total = sum(
-                (rule.weight_coefficient for rule in rules), Decimal("0")
-            )
-            if total != Decimal("1"):
-                raise ValueError(f"Сумма весов = {total}, нужна ровно 1.")
 
             db = SessionLocal()
             try:

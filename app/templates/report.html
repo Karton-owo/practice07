@@ -7,8 +7,8 @@
             <h2 class="mb-1">Стоимость проектов</h2>
             <p class="text-muted mb-0">
                 «Собственные часы» — списания прямо на проект, «Часы из общих» — доля
-                по правилам аллокации. Итого = собственные + из общих. Стоимость
-                считается по ставке, действовавшей на дату списания.
+                общего проекта по весу из собственных часов целей. Итого = собственные
+                + из общих. Стоимость считается по ставке, действовавшей на дату списания.
                 Нажмите «↗ N проектов» у общего проекта или часы в колонке
                 «Часы из общих», чтобы открыть детали распределения.
             </p>
@@ -44,7 +44,7 @@
                         {% endif %}
                         {% if row.is_general and row.allocation_status != 'ok' %}
                         <span class="badge bg-warning text-dark ms-1"
-                              title="Сумма весов должна быть ровно 1">
+                              title="У общего проекта нет целевых проектов">
                             аллокация не настроена
                         </span>
                         {% endif %}
@@ -178,8 +178,8 @@
         const rows = general.targets.map(function (target, index) {
             return "<tr>" +
                 "<td>" + dot(index) + esc(target.name) +
-                    '<div class="small text-muted">всего по цели: ' +
-                    fmt(target.total_hours) + " ч</div></td>" +
+                    '<div class="small text-muted">свои часы: ' +
+                    fmt(target.own_hours) + " ч → база веса</div></td>" +
                 '<td class="text-end">' + pct(target.weight) + "</td>" +
                 '<td class="text-end">' + fmt(target.hours) + "</td>" +
                 '<td class="text-end">' + money(target.cost) + "</td>" +
@@ -223,7 +223,7 @@
                   " ч — стоимость по этим часам не посчитана.</div>"
                 : "") +
             '<a href="/allocation?general_id=' + encodeURIComponent(general.id) +
-                '" class="btn btn-sm btn-outline-secondary">Изменить веса</a>';
+                '" class="btn btn-sm btn-outline-secondary">Изменить цели</a>';
         bootstrap.Offcanvas.getOrCreateInstance(drawerEl).show();
     }
 

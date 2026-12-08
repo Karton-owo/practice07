@@ -1,15 +1,16 @@
-"""0011: детали аллокации и плоская витрина отчёта.
+"""0012: детали аллокации по весам из собственных часов целей.
 
 Сценарий:
-    G (общий, 10 ч) --0.6--> A (свои 5 ч)
-                     --0.4--> B
-    ставка 100 ₽/ч.
+    G (общий, 10 ч) --> A (свои 5 ч)  --> вес 0.25
+                    --> B (свои 15 ч) --> вес 0.75
+    ставка 100 ₽/ч. В allocation_rules лежат устаревшие 0.6/0.4: отчёт
+    должен использовать вычисленные веса, а не сохранённый снимок.
 
 Проверяем:
-    v_allocation_details: две пары, веса, часы/деньги по каждой цели;
+    v_allocation_details: две пары, вычисленные веса, часы/деньги;
     v_project_cost_report: плоский список содержит и строку пула G, и цели;
     HTML: бейдж «↗ N проектов» и кликабельные «Часы из общих»;
-    формы /allocation: пометить общим, сохранить веса, снять пометку.
+    формы /allocation: пометить общим, сохранить цели, снять пометку.
 """
 from decimal import Decimal
 from uuid import uuid4
@@ -105,6 +106,7 @@ def _make_group(db, suffix: str):
     )
     _insert_fact(db, g, emp_id, "10.00", f"wl_det_g_{suffix}")
     _insert_fact(db, a, emp_id, "5.00", f"wl_det_a_{suffix}")
+    _insert_fact(db, b, emp_id, "15.00", f"wl_det_b_{suffix}")
     db.commit()
     return emp_id, g, a, b
 
@@ -131,21 +133,21 @@ def test_details_and_flat_report_include_pool_and_targets():
 
             row_a = by_target[a]
             assert row_a.general_project_name == f"test_alloc_det_G_{suffix}"
-            assert row_a.weight_coefficient == Decimal("0.6000")
-            assert row_a.pair_hours == Decimal("6.00")
-            assert row_a.pair_cost == Decimal("600.00")
+            assert row_a.weight_coefficient == Decimal("0.2500")
+            assert row_a.pair_hours == Decimal("2.50")
+            assert row_a.pair_cost == Decimal("250.00")
             assert row_a.group_hours == Decimal("10.00")
             assert row_a.target_count == 2
             assert row_a.target_own_hours == Decimal("5.00")
-            assert row_a.target_total_hours == Decimal("11.00")
-            assert row_a.target_total_cost == Decimal("1100.00")
+            assert row_a.target_total_hours == Decimal("7.50")
+            assert row_a.target_total_cost == Decimal("750.00")
 
             row_b = by_target[b]
-            assert row_b.weight_coefficient == Decimal("0.4000")
-            assert row_b.pair_hours == Decimal("4.00")
-            assert row_b.pair_cost == Decimal("400.00")
-            assert row_b.target_own_hours == Decimal("0.00")
-            assert row_b.target_total_hours == Decimal("4.00")
+            assert row_b.weight_coefficient == Decimal("0.7500")
+            assert row_b.pair_hours == Decimal("7.50")
+            assert row_b.pair_cost == Decimal("750.00")
+            assert row_b.target_own_hours == Decimal("15.00")
+            assert row_b.target_total_hours == Decimal("22.50")
 
             report = db.execute(
                 text(
@@ -167,12 +169,12 @@ def test_details_and_flat_report_include_pool_and_targets():
             target_a = by_project[a]
             assert target_a.is_pool is False
             assert target_a.own_hours == Decimal("5.00")
-            assert target_a.hours_from_general == Decimal("6.00")
-            assert target_a.total_hours == Decimal("11.00")
+            assert target_a.hours_from_general == Decimal("2.50")
+            assert target_a.total_hours == Decimal("7.50")
 
             target_b = by_project[b]
-            assert target_b.total_hours == Decimal("4.00")
-            assert target_b.total_cost == Decimal("400.00")
+            assert target_b.total_hours == Decimal("22.50")
+            assert target_b.total_cost == Decimal("2250.00")
         finally:
             db.rollback()
             if project_ids:
@@ -203,7 +205,7 @@ def test_report_html_has_drawer_hooks_and_allocation_json():
             assert f'data-open-general="{g}"' in page.text
             assert f'data-open-target="{a}"' in page.text
             assert "allocationDrawer" in page.text
-            assert '"weight": 0.6' in page.text
+            assert '"weight": 0.25' in page.text
 
             # Форма настройки доступна и показывает выбранный общий проект.
             settings = client.get("/allocation", params={"general_id": g})
@@ -290,7 +292,7 @@ def test_allocation_forms_mark_rules_and_unset():
 
         response = client.post(
             f"/allocation/{g}/rules",
-            data={"target_id": [a, b], "weight": ["0.6", "0.4"]},
+            data={"target_id": [a, b]},
             follow_redirects=False,
         )
         assert response.status_code == 303
@@ -304,17 +306,11 @@ def test_allocation_forms_mark_rules_and_unset():
                 ),
                 {"g": g},
             ).all()
+        # Целей нет — часы не писались, поэтому веса равные (0.5 / 0.5).
         assert [(r.target_project_id, r.weight_coefficient) for r in rules] == [
-            (a, Decimal("0.6000")),
-            (b, Decimal("0.4000")),
+            (a, Decimal("0.5000")),
+            (b, Decimal("0.5000")),
         ]
-
-        bad = client.post(
-            f"/allocation/{g}/rules",
-            data={"target_id": [a, b], "weight": ["0.6", "0.3"]},
-        )
-        assert bad.status_code == 200
-        assert "Сумма весов" in bad.text
 
         response = client.post(f"/allocation/{g}/unset", follow_redirects=False)
         assert response.status_code == 303

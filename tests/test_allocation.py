@@ -1,16 +1,17 @@
-"""K1: аллокация часов и денег общего проекта по allocation_rules.
+"""K1: аллокация часов и денег общего проекта по вычисленным весам.
 
 Сценарий:
-    G (общий, 10 ч) --0.6--> A (свои 5 ч)
-                     --0.4--> B
-    ставка 100 ₽/ч.
+    G (общий, 10 ч) --> A (свои 5 ч)  --> вес 0.25
+                    --> B (свои 15 ч) --> вес 0.75
+    ставка 100 ₽/ч. Веса в allocation_rules (0.6/0.4) намеренно не совпадают
+    с расчётными: с 0012 отчёт берёт вес из собственных часов целей.
 
 Ожидания:
-    A: own 5 + from_general 6 = 11 ч, 500 + 600 = 1100 ₽
-    B: own 0 + from_general 4 =  4 ч,   0 + 400 =  400 ₽
+    A: own 5 + from_general 2.5 = 7.5 ч, 500 + 250 = 750 ₽
+    B: own 15 + from_general 7.5 = 22.5 ч, 1500 + 750 = 2250 ₽
     G в v_project_cost отсутствует (иначе двойной счёт),
     но виден в v_allocation_status со статусом 'ok'.
-    Сумма total_hours по A/B = 15 = сумма fact_hours по A/B/G.
+    Сумма total_hours по A/B = 30 = сумма fact_hours по A/B/G.
 
 Второй тест: общий проект без правил НЕ теряется — остаётся в витрине
 со своими часами, а v_allocation_status честно показывает 'no_rules'.
@@ -128,6 +129,16 @@ def test_general_project_split_and_hours_invariant():
                 ),
                 {"pid": a, "emp": emp_id, "wl": f"wl_alloc_a_{suffix}"},
             )
+            db.execute(
+                text(
+                    """
+                    INSERT INTO fact_hours
+                        (project_id, employee_id, work_date, hours_spent, jira_worklog_id)
+                    VALUES (:pid, :emp, DATE '2026-11-13', 15.00, :wl)
+                    """
+                ),
+                {"pid": b, "emp": emp_id, "wl": f"wl_alloc_b_{suffix}"},
+            )
             db.commit()
 
             # Статус справочника весов.
@@ -142,27 +153,29 @@ def test_general_project_split_and_hours_invariant():
             assert status.weight_sum == Decimal("1.0000")
             assert status.status == "ok"
 
-            # A: 5 своих + 6 распределённых.
+            # A: 5 своих + 2.5 из общего пула (вес 5 / 20 = 0.25).
             row_a = db.execute(
                 text("SELECT * FROM v_project_cost WHERE project_id = :pid"),
                 {"pid": a},
             ).one()
             assert row_a.own_hours == Decimal("5.00")
-            assert row_a.hours_from_general == Decimal("6.00")
-            assert row_a.total_hours == Decimal("11.00")
+            assert row_a.hours_from_general == Decimal("2.50")
+            assert row_a.total_hours == Decimal("7.50")
             assert row_a.own_cost == Decimal("500.00")
-            assert row_a.cost_from_general == Decimal("600.00")
-            assert row_a.total_cost == Decimal("1100.00")
+            assert row_a.cost_from_general == Decimal("250.00")
+            assert row_a.total_cost == Decimal("750.00")
 
-            # B: только распределённые.
+            # B: 15 своих + 7.5 из общего пула (вес 15 / 20 = 0.75).
             row_b = db.execute(
                 text("SELECT * FROM v_project_cost WHERE project_id = :pid"),
                 {"pid": b},
             ).one()
-            assert row_b.own_hours == Decimal("0.00")
-            assert row_b.hours_from_general == Decimal("4.00")
-            assert row_b.total_hours == Decimal("4.00")
-            assert row_b.total_cost == Decimal("400.00")
+            assert row_b.own_hours == Decimal("15.00")
+            assert row_b.hours_from_general == Decimal("7.50")
+            assert row_b.total_hours == Decimal("22.50")
+            assert row_b.own_cost == Decimal("1500.00")
+            assert row_b.cost_from_general == Decimal("750.00")
+            assert row_b.total_cost == Decimal("2250.00")
 
             # G со status='ok' из витрины исключён — его часы уже в A и B.
             assert db.execute(
@@ -184,10 +197,10 @@ def test_general_project_split_and_hours_invariant():
             ).all()
             assert len(allocated) == 2
             by_project = {r.project_id: r for r in allocated}
-            assert by_project[a].allocated_hours == Decimal("6.00")
-            assert by_project[a].allocated_cost == Decimal("600.00")
-            assert by_project[b].allocated_hours == Decimal("4.00")
-            assert by_project[b].allocated_cost == Decimal("400.00")
+            assert by_project[a].allocated_hours == Decimal("2.50")
+            assert by_project[a].allocated_cost == Decimal("250.00")
+            assert by_project[b].allocated_hours == Decimal("7.50")
+            assert by_project[b].allocated_cost == Decimal("750.00")
             assert all(r.is_allocated for r in allocated)
 
             # Инвариант: сумма витрины = сумма фактов по этим проектам.
@@ -205,7 +218,7 @@ def test_general_project_split_and_hours_invariant():
                 ),
                 {"g": g, "a": a, "b": b},
             ).scalar_one()
-            assert total_view == Decimal("15.00")
+            assert total_view == Decimal("30.00")
             assert total_view == total_fact
         finally:
             db.rollback()

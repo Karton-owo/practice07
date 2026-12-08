@@ -4,9 +4,17 @@
 удаляется и вставляется новый в одной транзакции. Так удобнее, чем
 править по одной строке: constraint trigger `trg_allocation_weights_sum`
 проверяет сумму весов = 1 в конце транзакции (DEFERRABLE), поэтому
-промежуточные состояния 0.6 + 0.4 не считаются ошибкой.
+промежуточные состояния не считаются ошибкой.
+
+С 0012 вес НЕ задаётся клиентом: он вычисляется из собственных часов целей
+(`v_allocation_weights`). В `allocation_rules.weight_coefficient` хранится
+снимок вычисленного веса на момент сохранения — он нужен триггеру БД и
+чтению набора, но отчёт всегда пересчитывает вес по актуальным часам.
 """
+from decimal import Decimal, ROUND_HALF_UP
+
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -20,6 +28,54 @@ from app.schemas import (
 )
 
 router = APIRouter()
+
+WEIGHT_QUANT = Decimal("0.000001")
+
+
+def _computed_weights(db: Session, target_ids: list[int]) -> dict[int, Decimal]:
+    """Снимок весов для сохранения: доля собственных часов цели в группе.
+
+    Отчёт использует не этот снимок, а `v_allocation_weights`: тот считает
+    веса по актуальным данным. Здесь важно получить неотрицательный набор,
+    сумма которого ровно 1, — иначе его не пропустит constraint trigger.
+    """
+    if not target_ids:
+        return {}
+
+    rows = db.execute(
+        text(
+            """
+            SELECT project_id, COALESCE(sum(hours_spent), 0) AS own_hours
+            FROM v_fact_cost
+            WHERE project_id = ANY(:ids)
+            GROUP BY project_id
+            """
+        ),
+        {"ids": target_ids},
+    ).all()
+    own = {row.project_id: Decimal(row.own_hours) for row in rows}
+    total = sum((own.get(pid, Decimal("0")) for pid in target_ids), Decimal("0"))
+
+    # Нулевые цели идут первыми и сохраняют вес 0; остаток округления
+    # достаётся самой крупной цели. Если часов нет ни у кого — доли равные.
+    ordered = sorted(target_ids, key=lambda pid: (own.get(pid, Decimal("0")), pid))
+    weights: dict[int, Decimal] = {}
+    used = Decimal("0")
+    count = len(ordered)
+    for index, pid in enumerate(ordered):
+        if index == count - 1:
+            weight = Decimal("1") - used
+        elif total > 0:
+            weight = (own.get(pid, Decimal("0")) / total).quantize(
+                WEIGHT_QUANT, rounding=ROUND_HALF_UP
+            )
+        else:
+            weight = (Decimal("1") / count).quantize(
+                WEIGHT_QUANT, rounding=ROUND_HALF_UP
+            )
+        weights[pid] = max(weight, Decimal("0"))
+        used += weights[pid]
+    return weights
 
 
 @router.post("/projects/{project_id}/general", response_model=ProjectOut)
@@ -59,11 +115,12 @@ def list_rules(
 @router.post("/allocation-rules", response_model=list[AllocationRuleOut], status_code=201)
 def replace_rules(payload: AllocationRulesSet, db: Session = Depends(get_db)):
     """
-    Полная замена набора правил общего проекта.
+    Полная замена набора целей общего проекта.
 
-    Сумма весов обязана быть 1 (проверяет триггер БД на COMMIT). Дубли
-    целевых проектов и аллокация проекта на себя отсекаются ограничениями:
-    веса - это доли, а не независимые суммы.
+    Вес каждой цели считается из её собственных часов, а не берётся из
+    payload. Сумма весов всегда 1 (это же проверяет триггер БД на COMMIT).
+    Дубли целевых проектов и аллокация проекта на себя отсекаются
+    ограничениями.
     """
     general = db.get(models.Project, payload.general_project_id)
     if general is None:
@@ -85,6 +142,8 @@ def replace_rules(payload: AllocationRulesSet, db: Session = Depends(get_db)):
     if missing:
         raise HTTPException(404, f"Целевые проекты не найдены: {missing}")
 
+    weights = _computed_weights(db, targets)
+
     db.query(models.AllocationRule).filter(
         models.AllocationRule.general_project_id == payload.general_project_id
     ).delete(synchronize_session=False)
@@ -94,7 +153,7 @@ def replace_rules(payload: AllocationRulesSet, db: Session = Depends(get_db)):
             models.AllocationRule(
                 general_project_id=payload.general_project_id,
                 target_project_id=rule.target_project_id,
-                weight_coefficient=rule.weight_coefficient,
+                weight_coefficient=weights[rule.target_project_id],
             )
         )
 

@@ -67,8 +67,10 @@ class ProjectOut(BaseModel):
 
 class AllocationRuleIn(BaseModel):
     target_project_id: int
-    # gt=0 и le=1 повторяют CHECK в БД: доля не может быть нулевой/больше целого
-    weight_coefficient: Decimal = Field(..., gt=0, le=1)
+    # Вес больше не задаётся вручную: сервер считает его из собственных часов
+    # цели. Поле оставлено для обратной совместимости старых клиентов и
+    # игнорируется при сохранении набора.
+    weight_coefficient: Decimal | None = Field(default=None, ge=0, le=1)
 
 
 class AllocationRulesSet(BaseModel):

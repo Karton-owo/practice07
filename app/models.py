@@ -92,11 +92,11 @@ class AllocationRule(Base):
     target_project_id = Column(
         Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
     )
-    weight_coefficient = Column(Numeric(5, 4), nullable=False)
+    weight_coefficient = Column(Numeric(9, 6), nullable=False)
 
     __table_args__ = (
         CheckConstraint(
-            "weight_coefficient > 0 AND weight_coefficient <= 1",
+            "weight_coefficient >= 0 AND weight_coefficient <= 1",
             name="allocation_rules_weight_coefficient_check",
         ),
         UniqueConstraint(
