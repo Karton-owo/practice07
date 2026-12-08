@@ -26,7 +26,7 @@ jobs:
 
     env:
       DATABASE_URL: postgresql+psycopg2://app:app@localhost:5432/jira_analytics
-      PYTHONPATH: ${{ github.workspace }}/app
+      PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/app
 
     steps:
       - uses: actions/checkout@v4

@@ -1,0 +1,21 @@
+# Контекст сборки не должен тащить в образ мусор и данные.
+.git
+.github
+.env
+.pytest_cache
+**/__pycache__
+*.py[cod]
+.venv
+venv
+
+# Локальные данные и выгрузки
+backups
+*.xlsx
+*.xls
+*.csv
+data
+
+# IDE / OS
+.idea
+.vscode
+Thumbs.db

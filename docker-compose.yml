@@ -3,35 +3,51 @@ services:
     image: postgres:16
     container_name: jira_db
     environment:
-      POSTGRES_USER: app
-      POSTGRES_PASSWORD: app
-      POSTGRES_DB: jira_analytics 
+      POSTGRES_USER: ${POSTGRES_USER:-app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-app}
+      POSTGRES_DB: ${POSTGRES_DB:-jira_analytics}
     ports:
-      - "5433:5432"
+      - "${DB_PORT:-5433}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       # init.sql сюда НЕ монтируем: единственный источник схемы — миграции Alembic
-      # (docker compose exec app alembic upgrade head). init.sql лежит в SQL/ как справочник.
+      # (применяются автоматически при старте app). init.sql лежит в SQL/ как справочник.
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U app -d jira_analytics"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-app} -d ${POSTGRES_DB:-jira_analytics}"]
       interval: 5s
       timeout: 5s
       retries: 10
+    restart: unless-stopped
 
   app:
-    build: .
+    build:
+      context: .
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     container_name: jira_app
     ports:
-      - "8000:8000"
+      - "${APP_PORT:-8000}:8000"
     environment:
-      DATABASE_URL: postgresql+psycopg2://app:app@db:5432/jira_analytics
-      PYTHONPATH: /app/app
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-app}@db:5432/${POSTGRES_DB:-jira_analytics}
+      PYTHONPATH: /app:/app/app
+      NEXTCLOUD_URL: ${NEXTCLOUD_URL:-https://nextcloud.neuro.net}
     volumes:
       - .:/app
     depends_on:
       db:
         # ждём не запуска контейнера, а реальной готовности Postgres принимать соединения
         condition: service_healthy
+    # На чистой машине схема создаётся сама: миграции до старта приложения.
+    command: >
+      sh -c "alembic upgrade head &&
+             exec uvicorn main:app --host 0.0.0.0 --port 8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
 
   # Reverse-proxy (ТЗ п. 4): пользователи ходят на nginx, приложение
   # остаётся во внутренней сети. Порт 8000 у app оставлен для отладки.
@@ -39,11 +55,18 @@ services:
     image: nginx:1.27-alpine
     container_name: jira_nginx
     ports:
-      - "8080:80"
+      - "${NGINX_PORT:-8080}:80"
     volumes:
       - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
-      - app
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
 
   # K4: ежедневный бэкап. Отдельный cron-демон не нужен: cron-подобный цикл
   # «сделать дамп -> поспать сутки» живёт в entrypoint сервиса.
@@ -57,9 +80,9 @@ services:
     environment:
       PGHOST: db
       PGPORT: "5432"
-      PGUSER: app
-      PGPASSWORD: app
-      PGDATABASE: jira_analytics
+      PGUSER: ${POSTGRES_USER:-app}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-app}
+      PGDATABASE: ${POSTGRES_DB:-jira_analytics}
       BACKUP_DIR: /backups
       RETENTION_DAYS: "7"
     volumes:
@@ -74,6 +97,7 @@ services:
         tr -d '\r' < /usr/local/bin/backup_db.sh > /tmp/backup_db.sh &&
         chmod +x /tmp/backup_db.sh &&
         while true; do /tmp/backup_db.sh || echo "backup failed"; sleep 86400; done
+    restart: unless-stopped
 
 
 volumes:
