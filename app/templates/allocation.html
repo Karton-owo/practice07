@@ -1,0 +1,266 @@
+{% extends "layout.html" %}
+
+{% block content %}
+<div class="container mt-5">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+        <div>
+            <h2 class="mb-1">Аллокация общих проектов</h2>
+            <p class="text-muted mb-0">
+                Общий проект — это пул часов. Его факты распределяются на целевые
+                проекты по весам; сумма весов по одному общему проекту должна быть
+                ровно 1. Например, 0,6 и 0,4.
+            </p>
+        </div>
+        <a href="/report/cost" class="btn btn-outline-secondary">К отчёту стоимости</a>
+    </div>
+
+    {% if error %}
+    <div class="alert alert-danger mt-4">{{ error }}</div>
+    {% endif %}
+
+    <div class="row g-4 mt-1">
+        <div class="col-lg-5">
+            <div class="card shadow-sm">
+                <div class="card-header bg-white fw-semibold">
+                    Проекты
+                    <span class="text-muted small fw-normal">({{ projects|length }})</span>
+                </div>
+                <div class="card-body border-bottom">
+                    <input type="search" id="project-filter" class="form-control"
+                           placeholder="Фильтр по названию...">
+                </div>
+                <div class="list-group list-group-flush" id="project-list"
+                     style="max-height: 520px; overflow-y: auto;">
+                    {% for project in projects %}
+                    <div class="list-group-item project-item"
+                         data-name="{{ project.name|lower }}">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <div class="me-2">
+                                <div class="fw-semibold">{{ project.name }}</div>
+                                {% if project.is_general %}
+                                <div class="small mt-1">
+                                    {% if project.status == 'ok' %}
+                                    <span class="badge bg-success">веса заданы</span>
+                                    {% elif project.status == 'bad_sum' %}
+                                    <span class="badge bg-danger">сумма весов ≠ 1</span>
+                                    {% else %}
+                                    <span class="badge bg-warning text-dark">нет целей</span>
+                                    {% endif %}
+                                    <span class="text-muted">
+                                        правил: {{ project.rule_count }},
+                                        сумма: {{ project.weight_sum|round(4) }}
+                                    </span>
+                                </div>
+                                {% elif project.rule_count and project.rule_count > 0 %}
+                                <div class="small text-muted mt-1">
+                                    есть правила, но проект не помечен общим
+                                </div>
+                                {% endif %}
+                            </div>
+                            <div class="text-nowrap">
+                                {% if project.is_general %}
+                                <a href="/allocation?general_id={{ project.id }}"
+                                   class="btn btn-sm btn-outline-primary">Правила</a>
+                                <form action="/allocation/{{ project.id }}/unset" method="post"
+                                      class="d-inline"
+                                      onsubmit="return confirm('Снять пометку «общий» и удалить все правила?');">
+                                    <button type="submit" class="btn btn-sm btn-outline-danger"
+                                            title="Снять пометку общего проекта">Снять</button>
+                                </form>
+                                {% else %}
+                                <form action="/allocation/general" method="post" class="d-inline">
+                                    <input type="hidden" name="project_id" value="{{ project.id }}">
+                                    <button type="submit" class="btn btn-sm btn-outline-secondary">
+                                        Сделать общим
+                                    </button>
+                                </form>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-7">
+            {% if selected and selected.is_general %}
+            <div class="card shadow-sm">
+                <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div>
+                        <span class="fw-semibold">{{ selected.name }}</span>
+                        <span class="badge bg-secondary ms-1">общий</span>
+                    </div>
+                    <span class="small text-muted">
+                        сумма весов: {{ selected.weight_sum|round(4) }}
+                    </span>
+                </div>
+                <div class="card-body">
+                    <form action="/allocation/{{ selected.id }}/rules" method="post"
+                          id="rules-form">
+                        <div class="row g-2 mb-2 small text-muted">
+                            <div class="col-7">Целевой проект</div>
+                            <div class="col-5">Вес (доля от 0 до 1)</div>
+                        </div>
+
+                        <div id="rule-rows">
+                            {% for rule in rules %}
+                            <div class="row g-2 mb-2 rule-row align-items-center">
+                                <div class="col-7">
+                                    <select name="target_id" class="form-select" required>
+                                        <option value="">— выберите проект —</option>
+                                        {% for project in projects %}
+                                        {% if project.id != selected.id %}
+                                        <option value="{{ project.id }}"
+                                                {% if project.id == rule.target_project_id %}selected{% endif %}>
+                                            {{ project.name }}
+                                        </option>
+                                        {% endif %}
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                                <div class="col-4">
+                                    <input type="number" name="weight" class="form-control"
+                                           min="0.0001" max="1" step="0.0001" required
+                                           value="{{ rule.weight_coefficient }}">
+                                </div>
+                                <div class="col-1 text-end">
+                                    <button type="button" class="btn btn-sm btn-outline-danger remove-row"
+                                            title="Убрать цель">×</button>
+                                </div>
+                            </div>
+                            {% endfor %}
+
+                            {% if not rules %}
+                            <div class="row g-2 mb-2 rule-row align-items-center">
+                                <div class="col-7">
+                                    <select name="target_id" class="form-select" required>
+                                        <option value="">— выберите проект —</option>
+                                        {% for project in projects %}
+                                        {% if project.id != selected.id %}
+                                        <option value="{{ project.id }}">{{ project.name }}</option>
+                                        {% endif %}
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                                <div class="col-4">
+                                    <input type="number" name="weight" class="form-control"
+                                           min="0.0001" max="1" step="0.0001" required
+                                           placeholder="0.5">
+                                </div>
+                                <div class="col-1 text-end">
+                                    <button type="button" class="btn btn-sm btn-outline-danger remove-row"
+                                            title="Убрать цель">×</button>
+                                </div>
+                            </div>
+                            {% endif %}
+                        </div>
+
+                        <div class="d-flex flex-wrap gap-2 mt-3">
+                            <button type="button" class="btn btn-outline-secondary" id="add-row">
+                                + Добавить цель
+                            </button>
+                            <button type="submit" class="btn btn-primary">Сохранить правила</button>
+                        </div>
+                        <div class="form-text mt-2">
+                            Сумма весов всех целей должна быть ровно 1. Если целей две,
+                            подойдут 0,6 и 0,4. Равные доли — 0,5 и 0,5.
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <template id="rule-row-template">
+                <div class="row g-2 mb-2 rule-row align-items-center">
+                    <div class="col-7">
+                        <select name="target_id" class="form-select" required>
+                            <option value="">— выберите проект —</option>
+                            {% for project in projects %}
+                            {% if project.id != selected.id %}
+                            <option value="{{ project.id }}">{{ project.name }}</option>
+                            {% endif %}
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-4">
+                        <input type="number" name="weight" class="form-control"
+                               min="0.0001" max="1" step="0.0001" required
+                               placeholder="0.5">
+                    </div>
+                    <div class="col-1 text-end">
+                        <button type="button" class="btn btn-sm btn-outline-danger remove-row"
+                                title="Убрать цель">×</button>
+                    </div>
+                </div>
+            </template>
+
+            {% else %}
+            <div class="card shadow-sm">
+                <div class="card-body text-muted">
+                    Выберите общий проект слева или нажмите «Сделать общим» у нужного
+                    проекта. После этого здесь появятся целевые проекты и их веса.
+                </div>
+            </div>
+            {% endif %}
+
+            {% if generals %}
+            <div class="card shadow-sm mt-4">
+                <div class="card-header bg-white fw-semibold">Текущие общие проекты</div>
+                <div class="card-body">
+                    <ul class="list-unstyled mb-0">
+                        {% for general in generals %}
+                        <li class="d-flex justify-content-between align-items-center py-1">
+                            <a href="/allocation?general_id={{ general.id }}">{{ general.name }}</a>
+                            <span class="small text-muted">
+                                правил: {{ general.rule_count }},
+                                сумма: {{ general.weight_sum|round(4) }}
+                            </span>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <a href="/report/cost" class="btn btn-secondary mt-4">К отчёту стоимости</a>
+</div>
+
+<script>
+(function () {
+    const list = document.getElementById("project-list");
+    const filter = document.getElementById("project-filter");
+    if (filter && list) {
+        filter.addEventListener("input", function () {
+            const needle = filter.value.trim().toLowerCase();
+            list.querySelectorAll(".project-item").forEach(function (item) {
+                const name = item.getAttribute("data-name") || "";
+                item.style.display = !needle || name.includes(needle) ? "" : "none";
+            });
+        });
+    }
+
+    const rows = document.getElementById("rule-rows");
+    const addButton = document.getElementById("add-row");
+    const template = document.getElementById("rule-row-template");
+    if (rows && addButton && template) {
+        addButton.addEventListener("click", function () {
+            rows.appendChild(template.content.cloneNode(true));
+        });
+    }
+    if (rows) {
+        rows.addEventListener("click", function (event) {
+            const button = event.target.closest(".remove-row");
+            if (!button) {
+                return;
+            }
+            const row = button.closest(".rule-row");
+            if (row) {
+                row.remove();
+            }
+        });
+    }
+})();
+</script>
+{% endblock %}
