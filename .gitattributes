@@ -1,7 +1,0 @@
-# Единые окончания строк: shell-скрипты и конфиги nginx должны попадать
-# в контейнеры с LF, иначе Linux-образы ломаются на Windows-checkout.
-*.sh text eol=lf
-*.conf text eol=lf
-Dockerfile text eol=lf
-docker-compose.yml text eol=lf
-.env.example text eol=lf
